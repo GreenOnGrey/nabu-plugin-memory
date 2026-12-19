@@ -498,10 +498,8 @@ export interface CommAdminSettings {
   runTimeoutMinutes: number | null;
   batchThreads: number | null;
   defaults: { runTimeoutMinutes: number; batchThreads: number };
-  /** how the collection and the compaction switch the thinking off: the provider's own parameter, a way of an
-   * OpenAI-compatible connection, or "allow" — no parameter, the default of the provider; null — the default of
-   * the connection type (FTR.NAB.CMN-0003 tech, decision 58; FTR.NAB.MEM-0001 tech, decision 23) */
-  thinkingOff: "provider" | "chat-template" | "reasoning-effort" | "allow" | null;
+  /** the boolean switch of the memory; the way belongs to the model connection (FTR.NAB.MEM-0004 R5) */
+  thinkingOff: boolean;
   /** the database has the vector extension; the chosen model of embeddings resolves */
   vectorsAvailable: boolean;
   semantic: boolean;
@@ -931,6 +929,8 @@ export interface ModelConnection {
   checkedAt: string | null;
   refreshedAt: string | null;
   createdAt: string;
+  /** how an OpenAI-compatible connection switches thinking off (FTR.NAB.MEM-0004 R5) */
+  thinkingOffMethod?: "chat-template" | "reasoning-effort" | null;
 }
 
 export interface Choice {

@@ -249,13 +249,12 @@ function ThinkingDisabled({ hint }: { hint: string }) {
   );
 }
 
-/** The setting of the thinking of the models of the memory (FTR.NAB.CMN-0003 R29, design §3.10, decision 26;
- * FTR.NAB.MEM-0001 R14): it governs the collection and the compaction. DeepSeek and Z.AI switch the thinking off
- * by their own parameter; an OpenAI-compatible connection chooses the way; the public GigaChat API does not let
- * Nabu manage it, so the switch is not interactive there (tech, decision 58). */
+/** The boolean switch of the memory (FTR.NAB.MEM-0004 R5): it governs the collection and the compaction; the way
+ * to switch thinking off is set in the model connection. The public GigaChat API does not let Nabu manage it,
+ * and a model without reasoning has nothing to switch off (FTR.NAB.CMN-0003 design §3.10). */
 function ThinkingOff({ value, type, reasoning, busy, onSave }: {
-  value: CommAdminSettings["thinkingOff"]; type: ConnectionType; reasoning: boolean; busy: boolean;
-  onSave: (v: CommAdminSettings["thinkingOff"]) => void;
+  value: boolean; type: ConnectionType; reasoning: boolean; busy: boolean;
+  onSave: (v: boolean) => void;
 }) {
   const { t } = useTranslation();
   if (type === "gigachat") {
@@ -265,25 +264,12 @@ function ThinkingOff({ value, type, reasoning, busy, onSave }: {
     return <ThinkingDisabled hint={t("admin.comm.thinkingNoReasoning")} />;
   }
   const own = type === "deepseek" || type === "zai";
-  const way = value === "chat-template" || value === "reasoning-effort" ? value : null;
-  // null is the default of the type: off for DeepSeek and Z.AI, allowed for the others
-  const on = way !== null || (own && (value === null || value === "provider"));
-  const toggle = (next: boolean) => onSave(next ? (own ? "provider" : way ?? "chat-template") : "allow");
   return (
     <div className="field">
-      <Switch on={on} disabled={busy} onChange={toggle} label={t("admin.comm.thinkingOff")} />
-      {on && !own && (
-        <>
-          <label htmlFor="comm-thinking" style={{ marginTop: 8 }}>{t("admin.comm.thinkingWay")}</label>
-          <select id="comm-thinking" className="inp" value={way ?? "chat-template"} disabled={busy}
-            onChange={(e) => onSave(e.target.value as NonNullable<CommAdminSettings["thinkingOff"]>)}>
-            <option value="chat-template">{t("admin.comm.thinkingChatTemplate")}</option>
-            <option value="reasoning-effort">{t("admin.comm.thinkingReasoningEffort")}</option>
-          </select>
-        </>
-      )}
-      {on && own && <div className="hint">{t("admin.comm.thinkingProvider")}</div>}
-      <div className="hint">{on ? t("admin.comm.thinkingHint") : t("admin.comm.thinkingAllowHint")}</div>
+      <Switch on={value} disabled={busy} onChange={onSave} label={t("admin.comm.thinkingOff")} />
+      {own && <div className="hint">{t("admin.comm.thinkingProvider")}</div>}
+      <div className="hint">{t("admin.comm.thinkingWayInConnection")}</div>
+      <div className="hint">{value ? t("admin.comm.thinkingHint") : t("admin.comm.thinkingAllowHint")}</div>
     </div>
   );
 }
