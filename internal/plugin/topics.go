@@ -3,7 +3,9 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -315,70 +317,215 @@ type GraphEdge struct {
 	Notes int    `json:"notes"`
 }
 
-// GraphHTTP serves GET /comm/graph: people and topics over the filtered notes.
+// GraphHTTP serves GET /comm/graph: people and topics over the filtered records.
 func (s *CommStore) GraphHTTP(w http.ResponseWriter, r *http.Request) error {
 	uid := userID(claimsFrom(r.Context()))
-	from := r.URL.Query().Get("from")
-	to := r.URL.Query().Get("to")
-	source := r.URL.Query().Get("source")
-	nodes := []GraphNode{}
-	edges := []GraphEdge{}
-	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT nt.tag_id::text, nt.kind,
-			CASE WHEN nt.kind='person' THEN COALESCE(p.name,p.email,tp.name,'') ELSE tp.name END AS label,
-			count(DISTINCT nt.note_id) AS notes
-			FROM comm_note_tags nt JOIN comm_notes n ON n.user_id=nt.user_id AND n.id=nt.note_id
-			LEFT JOIN comm_people p ON p.id=nt.tag_id AND nt.kind='person'
-			LEFT JOIN comm_topics tp ON tp.id=nt.tag_id AND nt.kind='topic'
-			WHERE nt.user_id=$1 AND ($2='' OR n.source=$2)
-			AND ($3='' OR n.last_at >= $3::timestamptz) AND ($4='' OR n.last_at < $4::timestamptz)
-			GROUP BY nt.tag_id, nt.kind, label ORDER BY notes DESC LIMIT 150`, uid, source, from, to)
+	f, err := parseNoteFilter(r)
+	if err != nil {
+		return err
+	}
+	minLinks := 0
+	if v := r.URL.Query().Get("minLinks"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return badCode(http.StatusBadRequest, "invalid_min_links", "minLinks is a non-negative integer")
+		}
+		minLinks = n
+	}
+	const maxNodes, perNode, maxEdges = 150, 8, 600
+	type pair struct{ a, b string }
+	nodes := map[string]*GraphNode{}
+	edges := map[pair]int{}
+	path := "live"
+	if f.person == nil && f.topic == nil && f.q == "" {
+		path = "aggregate"
+	}
+	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
+		args := []any{uid}
+		var tagSQL, pairSQL string
+		if path == "aggregate" {
+			cond := ""
+			add := func(c string, v any) {
+				args = append(args, v)
+				cond += " AND " + strings.ReplaceAll(c, "?", fmt.Sprintf("$%d", len(args)))
+			}
+			if f.source != "" {
+				add("d.source = ?", f.source)
+			}
+			if f.from != nil {
+				add("d.day >= (?::timestamptz AT TIME ZONE 'UTC')::date", *f.from)
+			}
+			if f.to != nil {
+				add("d.day <= ((?::timestamptz - interval '1 microsecond') AT TIME ZONE 'UTC')::date", *f.to)
+			}
+			tagSQL = `SELECT d.kind, d.tag_id, count(DISTINCT d.day) FROM comm_tag_days d WHERE d.user_id = $1` + cond + ` GROUP BY 1, 2`
+			pairSQL = `SELECT d.a, d.b, count(DISTINCT d.day) FROM comm_pair_days d WHERE d.user_id = $1` + cond + ` GROUP BY 1, 2`
+		} else {
+			cond := f.where(&args)
+			if f.q != "" {
+				args = append(args, f.q)
+				qi := len(args)
+				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR lower(n.title) LIKE '%%' || lower($%d) || '%%'
+					OR lower(n.summary) LIKE '%%' || lower($%d) || '%%')`, qi, qi, qi)
+			}
+			days := ""
+			if f.from != nil {
+				args = append(args, *f.from)
+				days += fmt.Sprintf(" AND day >= ($%d::timestamptz AT TIME ZONE 'UTC')::date", len(args))
+			}
+			if f.to != nil {
+				args = append(args, *f.to)
+				days += fmt.Sprintf(" AND day <= (($%d::timestamptz - interval '1 microsecond') AT TIME ZONE 'UTC')::date", len(args))
+			}
+			scope := `WITH t AS (SELECT t.kind, t.tag_id, t.note_id FROM comm_note_tags t JOIN comm_notes n ON n.user_id = t.user_id AND n.id = t.note_id
+				WHERE t.user_id = $1` + cond + `), d AS (SELECT note_id, day FROM comm_note_days WHERE user_id = $1 AND note_id IN (SELECT note_id FROM t)` + days + `) `
+			tagSQL = scope + `SELECT t.kind, t.tag_id, count(DISTINCT d.day) FROM t JOIN d USING (note_id) GROUP BY 1, 2`
+			pairSQL = scope + `SELECT a.tag_id, b.tag_id, count(DISTINCT d.day) FROM t a JOIN t b ON a.note_id = b.note_id AND (a.kind, a.tag_id) < (b.kind, b.tag_id)
+				JOIN d ON d.note_id = a.note_id GROUP BY 1, 2`
+		}
+		rows, err := tx.Query(r.Context(), tagSQL, args...)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		for rows.Next() {
-			var n GraphNode
-			if err := rows.Scan(&n.ID, &n.Kind, &n.Label, &n.Days); err != nil {
+			var kind string
+			var id uuid.UUID
+			var n int
+			if err := rows.Scan(&kind, &id, &n); err != nil {
+				rows.Close()
 				return err
 			}
-			n.Notes = n.Days
-			nodes = append(nodes, n)
+			nodes[id.String()] = &GraphNode{ID: id.String(), Kind: kind, Days: n, Notes: n}
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		rows, err = tx.Query(r.Context(), `SELECT a.tag_id::text, b.tag_id::text, count(DISTINCT a.note_id)
-			FROM comm_note_tags a JOIN comm_note_tags b ON a.user_id=b.user_id AND a.note_id=b.note_id AND a.tag_id < b.tag_id
-			JOIN comm_notes n ON n.user_id=a.user_id AND n.id=a.note_id
-			WHERE a.user_id=$1 AND ($2='' OR n.source=$2)
-			AND ($3='' OR n.last_at >= $3::timestamptz) AND ($4='' OR n.last_at < $4::timestamptz)
-			GROUP BY a.tag_id, b.tag_id ORDER BY 3 DESC LIMIT 600`, uid, source, from, to)
+		rows, err = tx.Query(r.Context(), pairSQL, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var a, b uuid.UUID
+			var n int
+			if err := rows.Scan(&a, &b, &n); err != nil {
+				rows.Close()
+				return err
+			}
+			edges[pair{a.String(), b.String()}] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, 0, len(nodes))
+		for id := range nodes {
+			if u, err := uuid.Parse(id); err == nil {
+				ids = append(ids, u)
+			}
+		}
+		rows, err = tx.Query(r.Context(), `SELECT id, COALESCE(NULLIF(name,''), email) FROM comm_people WHERE user_id = $1 AND id = ANY($2)
+			UNION ALL SELECT id, name FROM comm_topics WHERE user_id = $1 AND id = ANY($2)`, uid, ids)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var e GraphEdge
-			if err := rows.Scan(&e.A, &e.B, &e.Days); err != nil {
+			var id uuid.UUID
+			var label string
+			if err := rows.Scan(&id, &label); err != nil {
 				return err
 			}
-			e.Notes = e.Days
-			edges = append(edges, e)
+			if n := nodes[id.String()]; n != nil {
+				n.Label = label
+			}
 		}
 		return rows.Err()
 	})
 	if err != nil {
 		return err
 	}
-	links := map[string]int{}
-	for _, e := range edges {
-		links[e.A]++
-		links[e.B]++
+	for p := range edges {
+		if a, b := nodes[p.a], nodes[p.b]; a != nil && b != nil {
+			a.Links++
+			b.Links++
+		}
 	}
-	for i := range nodes {
-		nodes[i].Links = links[nodes[i].ID]
+	all := []GraphNode{}
+	for _, n := range nodes {
+		if n.Links >= minLinks {
+			all = append(all, *n)
+		}
 	}
-	writeJSON(w, map[string]any{"nodes": nodes, "edges": edges, "totalNodes": len(nodes), "totalEdges": len(edges)})
+	sort.Slice(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		if a.Links != b.Links {
+			return a.Links > b.Links
+		}
+		if a.Days != b.Days {
+			return a.Days > b.Days
+		}
+		return a.ID < b.ID
+	})
+	if len(all) > maxNodes {
+		all = all[:maxNodes]
+	}
+	keep := map[string]bool{}
+	for _, n := range all {
+		keep[n.ID] = true
+	}
+	between := []GraphEdge{}
+	for e := range edges {
+		if keep[e.a] && keep[e.b] {
+			n := edges[e]
+			between = append(between, GraphEdge{A: e.a, B: e.b, Days: n, Notes: n})
+		}
+	}
+	totalEdges := len(between)
+	between = capGraphEdges(between, perNode, maxEdges)
+	writeJSON(w, map[string]any{"nodes": all, "edges": between, "totalNodes": len(nodes), "totalEdges": totalEdges})
 	return nil
+}
+
+func capGraphEdges(edges []GraphEdge, perNode, total int) []GraphEdge {
+	sort.SliceStable(edges, func(i, j int) bool {
+		if edges[i].Days != edges[j].Days {
+			return edges[i].Days > edges[j].Days
+		}
+		if edges[i].A != edges[j].A {
+			return edges[i].A < edges[j].A
+		}
+		return edges[i].B < edges[j].B
+	})
+	keep := make([]bool, len(edges))
+	if perNode > 0 {
+		count := map[string]int{}
+		for i, e := range edges {
+			if count[e.A] < perNode || count[e.B] < perNode {
+				keep[i] = true
+			}
+			count[e.A]++
+			count[e.B]++
+		}
+	} else {
+		for i := range keep {
+			keep[i] = true
+		}
+	}
+	out := make([]GraphEdge, 0, len(edges))
+	for i, e := range edges {
+		if keep[i] {
+			out = append(out, e)
+		}
+	}
+	if total > 0 && len(out) > total {
+		out = out[:total]
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].A != out[j].A {
+			return out[i].A < out[j].A
+		}
+		return out[i].B < out[j].B
+	})
+	return out
 }

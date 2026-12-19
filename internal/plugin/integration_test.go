@@ -1279,6 +1279,16 @@ func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
 	if msgs != 1 || tags < 1 || cms != 1 || state != "done" || cursor != "cur2" || pending != "" {
 		t.Fatalf("collected state: msgs=%d tags=%d cms=%d batch=%s cursor=%q pending=%q", msgs, tags, cms, state, cursor, pending)
 	}
+	var noteDays, tagDays, pairDays, runs, created, sourceMsgs int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_days WHERE user_id=$1 AND note_id=$2`, uid, noteID).Scan(&noteDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_tag_days WHERE user_id=$1`, uid).Scan(&tagDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_pair_days WHERE user_id=$1`, uid).Scan(&pairDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(runs),0)::int FROM comm_usage WHERE user_id=$1`, uid).Scan(&runs)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(created),0)::int FROM comm_usage_days WHERE user_id=$1`, uid).Scan(&created)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(messages),0)::int FROM comm_usage_source_days WHERE user_id=$1`, uid).Scan(&sourceMsgs)
+	if noteDays != 1 || tagDays < 2 || pairDays < 1 || runs != 1 || created != 1 || sourceMsgs != 1 {
+		t.Fatalf("collected aggregates: noteDays=%d tagDays=%d pairDays=%d runs=%d created=%d sourceMessages=%d", noteDays, tagDays, pairDays, runs, created, sourceMsgs)
+	}
 }
 
 func TestReconcileTaskJobsAfterMigration(t *testing.T) {

@@ -96,6 +96,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 			continue
 		}
 		failed := ""
+		batchCost := 0.0
 		for _, t := range b.threads {
 			rc := ad.ReadCall(b.source, t)
 			caller := func(cctx context.Context, tool string, args any) (json.RawMessage, error) {
@@ -117,6 +118,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				failed = "model"
 				break
 			}
+			batchCost += ans.CostUSD
 			sText := strings.TrimSpace(ans.Text)
 			if i, j := strings.Index(sText, "{"), strings.LastIndex(sText, "}"); i >= 0 && j > i {
 				sText = sText[i : j+1]
@@ -133,6 +135,11 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 			}
 			notes += n
 			commitments += c
+		}
+		if err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
+			return addUsageCollectRun(ctx, tx, uid, batchCost)
+		}); err != nil {
+			return notes, commitments, err
 		}
 		if failed != "" {
 			s.failBatch(ctx, uid, b.id, failed)
@@ -167,6 +174,7 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		var noteID uuid.UUID
 		var created bool
+		newMessages := 0
 		err := tx.QueryRow(ctx, `SELECT id FROM comm_notes WHERE user_id=$1 AND item_id=$2 AND source=$3 AND thread_key=$4 AND day_key=$5 FOR UPDATE`,
 			uid, b.itemID, b.source, t.Key, t.DayKey).Scan(&noteID)
 		if err == pgx.ErrNoRows {
@@ -204,11 +212,13 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			}
 		}
 		for _, m := range t.Messages {
-			if _, err := tx.Exec(ctx, `INSERT INTO comm_note_messages (user_id,note_id,message_id,author,sent_at,url)
+			tag, err := tx.Exec(ctx, `INSERT INTO comm_note_messages (user_id,note_id,message_id,author,sent_at,url)
 				VALUES ($1,$2,$3,NULLIF($4,''),$5,NULLIF($6,'')) ON CONFLICT DO NOTHING`,
-				uid, noteID, m.ID, clipRunes(m.Author, 200), m.SentAt, m.URL); err != nil {
+				uid, noteID, m.ID, clipRunes(m.Author, 200), m.SentAt, m.URL)
+			if err != nil {
 				return err
 			}
+			newMessages += int(tag.RowsAffected())
 		}
 		for _, email := range t.Participants {
 			email = strings.ToLower(strings.TrimSpace(email))
@@ -275,7 +285,17 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			}
 			commitments += int(tag.RowsAffected())
 		}
-		_ = created
+		if err := refreshNotes(ctx, tx, uid, noteID); err != nil {
+			return err
+		}
+		if created {
+			if err := addUsageCreatedNotes(ctx, tx, uid, 1); err != nil {
+				return err
+			}
+		}
+		if err := addUsageSourceMessages(ctx, tx, uid, b.itemID, b.source, newMessages); err != nil {
+			return err
+		}
 		return nil
 	})
 	return notes, commitments, err
