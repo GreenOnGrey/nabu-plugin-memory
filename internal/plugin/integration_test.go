@@ -387,8 +387,8 @@ func TestCollectJobCallsCoreAgentRuns(t *testing.T) {
 	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/other", tok, map[string]any{}); status != http.StatusNotFound {
 		t.Fatalf("unknown job status %d", status)
 	}
-	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.compact", tok, map[string]any{}); status != http.StatusNotImplemented {
-		t.Fatalf("unmoved job status %d", status)
+	if status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.compact", tok, map[string]any{}); status != http.StatusOK || out["skipped"] != "model_not_configured" {
+		t.Fatalf("compact without model: %d %+v", status, out)
 	}
 }
 
