@@ -178,8 +178,12 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 		}
 		st.ThinkingOff = b
 	}
-	if err := applyChoice(body["model"], "model", &st.Model); err != nil {
-		return err
+	modelChanged := false
+	if raw, ok := body["model"]; ok {
+		if err := applyChoice(raw, "model", &st.Model); err != nil {
+			return err
+		}
+		modelChanged = true
 	}
 	if err := applyChoice(body["embeddings"], "embeddings", &st.Embeddings); err != nil {
 		return err
@@ -197,7 +201,9 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, raw); err != nil {
 		return err
 	}
-	s.syncCollectorModel(r.Context(), st.Model)
+	if modelChanged {
+		s.syncCollectorModel(r.Context(), st.Model)
+	}
 	writeJSON(w, st)
 	return nil
 }
