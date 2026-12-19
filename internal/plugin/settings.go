@@ -35,7 +35,6 @@ type CommSettings struct {
 	RetentionMonths   int          `json:"retentionMonths"`
 	RetentionDays     int          `json:"retentionDays"`
 	Model             *CommChoice  `json:"model"`
-	CompactModel      *CommChoice  `json:"compactModel"`
 	Embeddings        *CommChoice  `json:"embeddings"`
 	MonthlyLimitUSD   float64      `json:"monthlyLimitUsd"`
 	RunTimeoutMinutes *int         `json:"runTimeoutMinutes"`
@@ -182,9 +181,6 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 	if err := applyChoice(body["model"], "model", &st.Model); err != nil {
 		return err
 	}
-	if err := applyChoice(body["compactModel"], "compactModel", &st.CompactModel); err != nil {
-		return err
-	}
 	if err := applyChoice(body["embeddings"], "embeddings", &st.Embeddings); err != nil {
 		return err
 	}
@@ -201,6 +197,7 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, raw); err != nil {
 		return err
 	}
+	s.syncCollectorModel(r.Context(), st.Model)
 	writeJSON(w, st)
 	return nil
 }
@@ -321,7 +318,7 @@ func (s *CommStore) CommStateHTTP(w http.ResponseWriter, r *http.Request) error 
 			}
 		}
 	}
-	meetingsEnabled := s.CoreURL != "" && s.Secret != "" && (settings.Model != nil || settings.CompactModel != nil)
+	meetingsEnabled := s.CoreURL != "" && s.Secret != "" && settings.Model != nil
 	out["meetings"] = map[string]any{"enabled": meetingsEnabled, "active": activeMeetings, "queued": queuedMeetings}
 	if meetingsEnabled {
 		sources = append(sources, map[string]any{

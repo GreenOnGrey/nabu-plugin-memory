@@ -424,8 +424,6 @@
       "thinkingGigachat": "The public GigaChat API does not support managing the thinking.",
       "thinkingNoReasoning": "The model does not support reasoning.",
       "months": "mo.",
-      "compactModel": "Model of the compaction",
-      "compactModelHint": "Empty — the model of the collection.",
       "use": {
         "month": "Month",
         "users": "Users",

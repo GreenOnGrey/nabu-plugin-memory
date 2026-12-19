@@ -89,7 +89,7 @@ type Server struct {
 
 // NewServer builds the plugin server for the given configuration and database.
 func NewServer(cfg Config, pool *pgxpool.Pool) *Server {
-	return &Server{cfg: cfg, pool: pool, store: &MemoryStore{Pool: pool},
+	return &Server{cfg: cfg, pool: pool, store: &MemoryStore{Pool: pool, CoreURL: cfg.CoreURL, Secret: cfg.Secret},
 		comm: &CommStore{Pool: pool, CoreURL: cfg.CoreURL, Secret: cfg.Secret}}
 }
 
@@ -145,6 +145,8 @@ func (s *Server) Handler() http.Handler {
 		r.Patch("/commitments/{id}", handle(s.comm.PatchCommitmentHTTP))
 		r.Post("/internal/v1/events", handle(s.EventsHTTP))
 		r.Post("/internal/v1/jobs/{kind}", handle(s.JobHTTP))
+		r.Get("/internal/v1/service-agent-runs/{name}", handle(s.ServiceAgentRunsHTTP))
+		r.Get("/internal/v1/service-agent-stats/{name}", handle(s.ServiceAgentStatsHTTP))
 	})
 	r.Get("/state", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"available": true}) })
 	if st, err := os.Stat(s.cfg.WebDir); err == nil && st.IsDir() {

@@ -108,10 +108,7 @@ func (s *CommStore) processMeeting(ctx context.Context, uid, id uuid.UUID) {
 		fail("model", err)
 		return
 	}
-	choice := settings.CompactModel
-	if choice == nil {
-		choice = settings.Model
-	}
+	choice := settings.Model
 	if choice == nil {
 		fail("model", fmt.Errorf("the model of the memory is not set"))
 		return

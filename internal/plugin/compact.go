@@ -73,10 +73,7 @@ func (s *Server) runCompactJob(w http.ResponseWriter, r *http.Request, in jobReq
 	if err != nil {
 		return err
 	}
-	choice := settings.CompactModel
-	if choice == nil {
-		choice = settings.Model
-	}
+	choice := settings.Model
 	if choice == nil || choice.ConnectionID == "" || choice.Model == "" {
 		writeJSON(w, map[string]any{"result": "ok", "compacted": 0, "skipped": "model_not_configured"})
 		return nil

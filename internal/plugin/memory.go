@@ -15,7 +15,11 @@ import (
 
 // MemoryStore is the long-term memory facts of users (FTR.NAB.CMN-0001 R6,
 // FTR.NAB.MEM-0004). It is the first domain slice moved from nabu-core.
-type MemoryStore struct{ Pool *pgxpool.Pool }
+type MemoryStore struct {
+	Pool    *pgxpool.Pool
+	CoreURL string
+	Secret  string
+}
 
 // Record is one memory record.
 type Record struct {

@@ -1666,3 +1666,80 @@ func TestMutedGroupsUsesSourceProxy(t *testing.T) {
 		t.Fatalf("bad item status %d", status)
 	}
 }
+
+func TestCollectorServiceAgentSyncAndHistory(t *testing.T) {
+	var mu sync.Mutex
+	var syncBody map[string]any
+	var syncAuth string
+	var emailsAuth string
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/internal/v1/plugins/memory/service-agents/memory-collector/model":
+			syncAuth = r.Header.Get("Authorization")
+			_ = json.NewDecoder(r.Body).Decode(&syncBody)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/internal/v1/plugins/memory/users/emails":
+			emailsAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"emails":{"11111111-1111-1111-1111-111111111111":"collector@example.org"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(c *Config) { c.CoreURL = core.URL; c.Secret = "test-secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	connID := uuid.New().String()
+	status, st := env.json(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"model": map[string]any{"connectionId": connID, "model": "deepseek-v4-flash"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("patch settings: %d %+v", status, st)
+	}
+	if _, ok := st["compactModel"]; ok {
+		t.Fatalf("compactModel must not be configurable: %+v", st)
+	}
+	mu.Lock()
+	gotBody, gotAuth := syncBody, syncAuth
+	mu.Unlock()
+	if gotBody["connectionId"] != connID || gotBody["model"] != "deepseek-v4-flash" || gotAuth != "Bearer test-secret" {
+		t.Fatalf("core service agent sync: auth=%q body=%+v", gotAuth, gotBody)
+	}
+
+	// The run history of the collector is served to the core service agent page.
+	runID := uuid.New()
+	collector := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, settings, task_id) VALUES ($1,'collect',true,'{}',$2)`, collector, uuid.New())
+	mustExec(t, env.pool, `INSERT INTO memory_task_runs (id, task_id, user_id, status, summary, started_at, finished_at)
+		VALUES ($1,$2,$3,'succeeded','messages:2 notes:1',now()-interval '2 minutes',now())`, runID, uuid.New(), collector)
+	internalTok := env.tokenScope(uuid.Nil, "internal")
+	status, hist := env.json(http.MethodGet, "/internal/v1/service-agent-runs/memory-collector?limit=20", internalTok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("runs: %d %+v", status, hist)
+	}
+	items := hist["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("runs items: %+v", items)
+	}
+	item := items[0].(map[string]any)
+	if item["agent"] != "memory-collector" || item["initiator"] != "collector@example.org" || item["summary"] != "messages:2 notes:1" {
+		t.Fatalf("run item: %+v", item)
+	}
+	mu.Lock()
+	ea := emailsAuth
+	mu.Unlock()
+	if ea != "Bearer test-secret" {
+		t.Fatalf("emails auth: %q", ea)
+	}
+	status, stats := env.json(http.MethodGet, "/internal/v1/service-agent-stats/memory-collector", internalTok, nil)
+	if status != http.StatusOK || stats["runsWeek"].(float64) != 1 || stats["failedWeek"].(float64) != 0 {
+		t.Fatalf("stats: %d %+v", status, stats)
+	}
+	if status, _ := env.request(http.MethodGet, "/internal/v1/service-agent-runs/unknown", internalTok, nil); status != http.StatusNotFound {
+		t.Fatalf("unknown agent status: %d", status)
+	}
+}

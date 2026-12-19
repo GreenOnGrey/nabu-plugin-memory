@@ -424,8 +424,6 @@
       "thinkingGigachat": "Публичный GigaChat API не поддерживает управление рассуждением.",
       "thinkingNoReasoning": "Модель не поддерживает рассуждение.",
       "months": "мес.",
-      "compactModel": "Модель сжатия",
-      "compactModelHint": "Пусто — как у сбора.",
       "use": {
         "month": "Месяц",
         "users": "Пользователи",
