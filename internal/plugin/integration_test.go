@@ -831,3 +831,63 @@ func TestMemoryTaskSyncsCorePluginJobs(t *testing.T) {
 		t.Fatalf("weekly call: %+v", last)
 	}
 }
+
+func TestSemanticSearchUsesCoreEmbeddings(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["model"] != "emb-v1" || body["thinkingOff"] != false {
+			t.Errorf("embedding request: %+v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"embeddings":[[1,0]],"model":"emb-v1"}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	if status, _ := env.request(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"embeddings": map[string]any{"connectionId": "conn-1", "model": "emb-v1"},
+	}); status != http.StatusOK {
+		t.Fatalf("settings status %d", status)
+	}
+	_ = insertNote(t, env.pool, uid, "Alpha day", "alpha text")
+	beta := insertNote(t, env.pool, uid, "Beta day", "beta text")
+	var alphaID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM comm_notes WHERE user_id=$1 AND title='Alpha day'`, uid).Scan(&alphaID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, env.pool, `INSERT INTO comm_note_vectors (user_id, note_id, model, embedding) VALUES ($1,$2,'emb-v1',$3::halfvec)`, uid, alphaID, "[0,1]")
+	mustExec(t, env.pool, `INSERT INTO comm_note_vectors (user_id, note_id, model, embedding) VALUES ($1,$2,'emb-v1',$3::halfvec)`, uid, beta, "[1,0]")
+
+	status, out := env.json(http.MethodGet, "/comm/notes?q=semantic%20query", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("notes status %d", status)
+	}
+	items := out["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("semantic notes count: %d %+v", len(items), out)
+	}
+	if items[0].(map[string]any)["id"] != beta.String() {
+		t.Fatalf("semantic ranking: first=%v want %s", items[0].(map[string]any)["id"], beta)
+	}
+	// Without a word match semantic search still returns the closest embedded notes.
+	if status, _ := env.request(http.MethodGet, "/comm/notes?q=zzz-no-such-word", tok, nil); status != http.StatusOK {
+		t.Fatalf("empty semantic query status %d", status)
+	}
+	// The MCP comm_search uses the same semantic ranking.
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	status, out = env.json(http.MethodPost, "/mcp", tok, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "comm_search", "arguments": map[string]any{"query": "semantic query"}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("mcp comm_search status %d", status)
+	}
+	text := out["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if strings.Index(text, "## Beta day") < 0 || strings.Index(text, "## Beta day") > strings.Index(text, "## Alpha day") {
+		t.Fatalf("mcp semantic ranking: %q", text)
+	}
+}

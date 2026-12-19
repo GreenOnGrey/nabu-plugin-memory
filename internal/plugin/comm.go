@@ -88,13 +88,27 @@ func (s *CommStore) ListNotesHTTP(w http.ResponseWriter, r *http.Request) error 
 	uid := userID(claimsFrom(r.Context()))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
+	vec, embModel, semantic := s.queryVector(r.Context(), q)
 	items := []NoteView{}
 	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT id, title, source, item_id, thread_key, day_key, first_at, last_at,
+		query := `SELECT id, title, source, item_id, thread_key, day_key, first_at, last_at,
 			time_precision, message_count, user_edited
 			FROM comm_notes WHERE user_id=$1 AND ($2='' OR source=$2)
 			AND ($3='' OR search_vector @@ plainto_tsquery('simple', $3) OR lower(title) LIKE '%' || lower($3) || '%' OR lower(summary) LIKE '%' || lower($3) || '%')
-			ORDER BY last_at DESC, id DESC LIMIT 100`, uid, source, q)
+			ORDER BY last_at DESC, id DESC LIMIT 100`
+		args := []any{uid, source, q}
+		if semantic {
+			query = `SELECT n.id, n.title, n.source, n.item_id, n.thread_key, n.day_key, n.first_at, n.last_at,
+				n.time_precision, n.message_count, n.user_edited
+				FROM comm_notes n
+				LEFT JOIN comm_note_vectors v ON v.user_id=n.user_id AND v.note_id=n.id AND v.model=$4
+				WHERE n.user_id=$1 AND ($2='' OR n.source=$2)
+				AND ($3='' OR n.search_vector @@ plainto_tsquery('simple', $3) OR lower(n.title) LIKE '%' || lower($3) || '%'
+					OR lower(n.summary) LIKE '%' || lower($3) || '%' OR v.embedding IS NOT NULL)
+				ORDER BY CASE WHEN $3='' THEN 0 ELSE COALESCE(v.embedding <=> $5::halfvec, 2) END, n.last_at DESC, n.id DESC LIMIT 100`
+			args = append(args, embModel, vectorLiteral(vec))
+		}
+		rows, err := tx.Query(r.Context(), query, args...)
 		if err != nil {
 			return err
 		}

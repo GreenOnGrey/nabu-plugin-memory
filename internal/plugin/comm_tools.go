@@ -142,22 +142,32 @@ func (s *CommStore) mcpCommSearch(ctx context.Context, uid uuid.UUID, raw json.R
 	if in.Limit <= 0 || in.Limit > 20 {
 		in.Limit = 8
 	}
+	vec, embModel, semantic := s.queryVector(ctx, in.Query)
 	var out strings.Builder
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		args := []any{uid, strings.TrimSpace(in.Query), strings.TrimSpace(in.Source), in.Limit}
-		cond := ` AND ($2='' OR search_vector @@ plainto_tsquery('simple',$2) OR lower(title) LIKE '%'||lower($2)||'%' OR lower(summary) LIKE '%'||lower($2)||'%')
-			AND ($3='' OR source=$3)`
+		cond := ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR lower(n.title) LIKE '%'||lower($2)||'%' OR lower(n.summary) LIKE '%'||lower($2)||'%')
+			AND ($3='' OR n.source=$3)`
+		from := `FROM comm_notes n`
+		order := `n.last_at DESC, n.id DESC`
+		if semantic {
+			args = append(args, embModel, vectorLiteral(vec))
+			from += fmt.Sprintf(` LEFT JOIN comm_note_vectors v ON v.user_id=n.user_id AND v.note_id=n.id AND v.model=$%d`, len(args)-1)
+			cond = ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR lower(n.title) LIKE '%'||lower($2)||'%' OR lower(n.summary) LIKE '%'||lower($2)||'%' OR v.embedding IS NOT NULL)
+			AND ($3='' OR n.source=$3)`
+			order = fmt.Sprintf(`CASE WHEN $2='' THEN 0 ELSE COALESCE(v.embedding <=> $%d::halfvec, 2) END, n.last_at DESC, n.id DESC`, len(args))
+		}
 		if pid, err := s.findTagID(ctx, tx, uid, "person", in.Person); err != nil {
 			return err
 		} else if pid != nil {
 			args = append(args, *pid)
-			cond += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM comm_note_tags t WHERE t.user_id=comm_notes.user_id AND t.note_id=comm_notes.id AND t.kind='person' AND t.tag_id=$%d)`, len(args))
+			cond += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM comm_note_tags t WHERE t.user_id=n.user_id AND t.note_id=n.id AND t.kind='person' AND t.tag_id=$%d)`, len(args))
 		}
 		if tid, err := s.findTagID(ctx, tx, uid, "topic", in.Topic); err != nil {
 			return err
 		} else if tid != nil {
 			args = append(args, *tid)
-			cond += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM comm_note_tags t WHERE t.user_id=comm_notes.user_id AND t.note_id=comm_notes.id AND t.kind='topic' AND t.tag_id=$%d)`, len(args))
+			cond += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM comm_note_tags t WHERE t.user_id=n.user_id AND t.note_id=n.id AND t.kind='topic' AND t.tag_id=$%d)`, len(args))
 		}
 		if in.From != "" {
 			t, err := parseDay(in.From)
@@ -165,7 +175,7 @@ func (s *CommStore) mcpCommSearch(ctx context.Context, uid uuid.UUID, raw json.R
 				return fmt.Errorf("dates are YYYY-MM-DD")
 			}
 			args = append(args, t)
-			cond += fmt.Sprintf(` AND last_at >= $%d`, len(args))
+			cond += fmt.Sprintf(` AND n.last_at >= $%d`, len(args))
 		}
 		if in.To != "" {
 			t, err := parseDay(in.To)
@@ -173,10 +183,9 @@ func (s *CommStore) mcpCommSearch(ctx context.Context, uid uuid.UUID, raw json.R
 				return fmt.Errorf("dates are YYYY-MM-DD")
 			}
 			args = append(args, t)
-			cond += fmt.Sprintf(` AND last_at < $%d`, len(args))
+			cond += fmt.Sprintf(` AND n.last_at < $%d`, len(args))
 		}
-		rows, err := tx.Query(ctx, `SELECT id, title, summary, source, level, COALESCE(period_from::text,''), COALESCE(period_to::text,''), days, message_count
-			FROM comm_notes WHERE user_id=$1`+cond+` ORDER BY last_at DESC, id DESC LIMIT $4`, args...)
+		rows, err := tx.Query(ctx, `SELECT n.id, n.title, n.summary, n.source, n.level, COALESCE(n.period_from::text,''), COALESCE(n.period_to::text,''), n.days, n.message_count `+from+` WHERE n.user_id=$1`+cond+` ORDER BY `+order+` LIMIT $4`, args...)
 		if err != nil {
 			return err
 		}

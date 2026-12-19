@@ -16,13 +16,17 @@ type embeddingsAnswer struct {
 	Model      string      `json:"model"`
 }
 
+func (s *Server) coreEmbeddings(ctx context.Context, connectionID, model string, thinkingOff bool, input []string) (*embeddingsAnswer, error) {
+	return coreEmbeddings(ctx, s.cfg.CoreURL, s.cfg.Secret, connectionID, model, thinkingOff, input)
+}
+
 // coreEmbeddings calls the core model gateway (FTR.NAB.MEM-0004 tech §3.5):
 // the provider key stays in the core, the plugin gets only vectors and model name.
-func (s *Server) coreEmbeddings(ctx context.Context, connectionID, model string, thinkingOff bool, input []string) (*embeddingsAnswer, error) {
-	if s.cfg.CoreURL == "" {
+func coreEmbeddings(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, input []string) (*embeddingsAnswer, error) {
+	if coreURL == "" {
 		return nil, bad(http.StatusServiceUnavailable, "NABU_CORE_URL is not configured")
 	}
-	if s.cfg.Secret == "" {
+	if secret == "" {
 		return nil, bad(http.StatusServiceUnavailable, "PLUGIN_SECRET is not configured")
 	}
 	body, _ := json.Marshal(map[string]any{
@@ -34,12 +38,12 @@ func (s *Server) coreEmbeddings(ctx context.Context, connectionID, model string,
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(s.cfg.CoreURL, "/")+"/internal/v1/plugins/memory/models/embeddings", bytes.NewReader(body))
+		strings.TrimRight(coreURL, "/")+"/internal/v1/plugins/memory/models/embeddings", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+s.cfg.Secret)
+	req.Header.Set("Authorization", "Bearer "+secret)
 	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
 	if err != nil {
 		return nil, bad(http.StatusBadGateway, "core model gateway: "+err.Error())
