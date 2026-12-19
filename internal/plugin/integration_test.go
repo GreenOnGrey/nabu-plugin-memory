@@ -630,3 +630,115 @@ func TestMCPCommToolsAndConsent(t *testing.T) {
 		t.Fatalf("clear due: isErr=%v %q", isErr, text)
 	}
 }
+
+func TestMCPCollectorTools(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+	svcTok := env.tokenScope(uid, "service")
+
+	mcpCall := func(token, name string, args map[string]any) (string, bool) {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/mcp", token, map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": args},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("mcp %s status %d", name, status)
+		}
+		res := out["result"].(map[string]any)
+		content := res["content"].([]any)[0].(map[string]any)
+		return content["text"].(string), res["isError"].(bool)
+	}
+	mcpTools := func(token string) []any {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/mcp", token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": map[string]any{}})
+		if status != http.StatusOK {
+			t.Fatalf("tools/list status %d", status)
+		}
+		return out["result"].(map[string]any)["tools"].([]any)
+	}
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	// User scope sees 7 tools; collector service scope sees 11 (including collector tools).
+	if n := len(mcpTools(tok)); n != 7 {
+		t.Fatalf("user tools count: %d", n)
+	}
+	if n := len(mcpTools(svcTok)); n != 11 {
+		t.Fatalf("service tools count: %d", n)
+	}
+
+	// Topic matching.
+	var topicID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_topics (user_id, name, name_key) VALUES ($1,'ИТ стратегия 2027','ит стратегия 2027') RETURNING id`, uid).Scan(&topicID); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := mcpCall(svcTok, "comm_topic_find", map[string]any{"names": []string{"ит-стратегия", "Проект Альфа"}})
+	if isErr || !strings.Contains(text, "ИТ стратегия 2027") || !strings.Contains(text, `"suggestion":"ИТ стратегия 2027"`) {
+		t.Fatalf("comm_topic_find: isErr=%v %q", isErr, text)
+	}
+
+	// Note save creates the note, people and topics.
+	text, isErr = mcpCall(svcTok, "comm_note_save", map[string]any{
+		"threadKey": "thread-new", "dayKey": "2026-12-19", "title": "Project alpha", "summary": "Agreed to send the report",
+		"people": []map[string]any{{"email": "alice@example.com", "name": "Alice"}}, "topics": []string{"Alpha"},
+	})
+	if isErr || !strings.Contains(text, "Saved the note of thread-new") {
+		t.Fatalf("comm_note_save: isErr=%v %q", isErr, text)
+	}
+	var noteID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM comm_notes WHERE user_id=$1 AND thread_key='thread-new'`, uid).Scan(&noteID); err != nil {
+		t.Fatalf("saved note: %v", err)
+	}
+	var people, topics int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='person'`, uid, noteID).Scan(&people)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='topic'`, uid, noteID).Scan(&topics)
+	if people != 1 || topics != 1 {
+		t.Fatalf("note tags: people=%d topics=%d", people, topics)
+	}
+
+	// Commitment save from a note and close by collector.
+	text, isErr = mcpCall(svcTok, "commitment_save", map[string]any{
+		"threadKey": "thread-new", "dayKey": "2026-12-19", "text": "Send the report", "direction": "mine",
+		"personEmail": "alice@example.com", "due": "2026-12-31", "basisMessageId": "m-1",
+	})
+	if isErr || !strings.Contains(text, "Saved the commitment") {
+		t.Fatalf("commitment_save: isErr=%v %q", isErr, text)
+	}
+	var cid uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM commitments WHERE user_id=$1 AND note_id=$2 AND text='Send the report'`, uid, noteID).Scan(&cid); err != nil {
+		t.Fatalf("saved commitment: %v", err)
+	}
+	text, isErr = mcpCall(svcTok, "commitment_close", map[string]any{"commitmentId": cid.String(), "basisMessageId": "m-2"})
+	if isErr || !strings.Contains(text, "Closed: Send the report") {
+		t.Fatalf("commitment_close: isErr=%v %q", isErr, text)
+	}
+	var state, closedBy, closeBasis string
+	if err := env.pool.QueryRow(context.Background(), `SELECT state, COALESCE(closed_by,''), COALESCE(close_basis_message_id,'') FROM commitments WHERE id=$1`, cid).Scan(&state, &closedBy, &closeBasis); err != nil {
+		t.Fatal(err)
+	}
+	if state != "done" || closedBy != "collector" || closeBasis != "m-2" {
+		t.Fatalf("closed commitment: %s %s %s", state, closedBy, closeBasis)
+	}
+	// Linking a chat commitment (`sameAs`) to the thread.
+	text, isErr = mcpCall(tok, "commitment_create", map[string]any{"text": "Chat promise", "direction": "theirs"})
+	if isErr || !strings.Contains(text, "Saved [") {
+		t.Fatalf("commitment_create: %q", text)
+	}
+	var chatID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM commitments WHERE user_id=$1 AND text='Chat promise'`, uid).Scan(&chatID); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = mcpCall(svcTok, "commitment_save", map[string]any{
+		"threadKey": "thread-new", "dayKey": "2026-12-19", "text": "Chat promise", "direction": "theirs",
+		"basisMessageId": "m-3", "sameAs": chatID.String(),
+	})
+	if isErr || !strings.Contains(text, "Linked the commitment") {
+		t.Fatalf("commitment_save sameAs: isErr=%v %q", isErr, text)
+	}
+	var linkedNote *uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT note_id FROM commitments WHERE id=$1`, chatID).Scan(&linkedNote); err != nil || linkedNote == nil || *linkedNote != noteID {
+		t.Fatalf("linked commitment note: %v %v", linkedNote, err)
+	}
+}

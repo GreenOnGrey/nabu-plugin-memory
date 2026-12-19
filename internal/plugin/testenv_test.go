@@ -91,10 +91,14 @@ func resetDB(t *testing.T, pool *pgxpool.Pool) {
 }
 
 func (e *testEnv) token(uid uuid.UUID) string {
+	return e.tokenScope(uid, "memory")
+}
+
+func (e *testEnv) tokenScope(uid uuid.UUID, scopes ...string) string {
 	e.t.Helper()
 	header, _ := json.Marshal(map[string]any{"alg": "EdDSA", "kid": e.kid, "typ": "JWT"})
 	claims, _ := json.Marshal(CoreClaims{Sub: "user:" + uid.String(), Aud: "nabu:plugin:memory", Uid: uid.String(),
-		Exp: time.Now().Add(time.Hour).Unix(), Scope: []string{"memory"}})
+		Exp: time.Now().Add(time.Hour).Unix(), Scope: scopes})
 	h := base64.RawURLEncoding.EncodeToString(header)
 	p := base64.RawURLEncoding.EncodeToString(claims)
 	sig := ed25519.Sign(e.key, []byte(h+"."+p))
