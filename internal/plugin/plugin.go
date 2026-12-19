@@ -26,7 +26,8 @@ func LoadConfig() Config {
 	}
 	return Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: addr, Version: os.Getenv("PLUGIN_VERSION"),
 		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/"), JWKSURL: os.Getenv("NABU_JWKS_URL"),
-		PublicAPIURL: strings.TrimRight(os.Getenv("NABU_PUBLIC_API_URL"), "/"), WebDir: envOr("WEB_DIR", "/web")}
+		PublicAPIURL: strings.TrimRight(os.Getenv("NABU_PUBLIC_API_URL"), "/"), WebDir: envOr("WEB_DIR", "/web"),
+		Secret: os.Getenv("PLUGIN_SECRET")}
 }
 
 // Manifest is served at GET /plugin/manifest (FTR.NAB.PLG-0001 tech §3).
@@ -78,6 +79,78 @@ func Migrate(ctx context.Context, dsn string) error {
 	return goose.UpContext(ctx, db, ".")
 }
 
+// Server owns the plugin HTTP routes and the shared database pool.
+type Server struct {
+	cfg   Config
+	pool  *pgxpool.Pool
+	store *MemoryStore
+	comm  *CommStore
+}
+
+// NewServer builds the plugin server for the given configuration and database.
+func NewServer(cfg Config, pool *pgxpool.Pool) *Server {
+	return &Server{cfg: cfg, pool: pool, store: &MemoryStore{Pool: pool}, comm: &CommStore{Pool: pool}}
+}
+
+// Handler mounts the plugin HTTP API: Manifest, MCP, jobs, lifecycle events and UI.
+func (s *Server) Handler() http.Handler {
+	r := chi.NewRouter()
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	r.Get("/plugin/manifest", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.cfg.Manifest()) })
+	r.Group(func(r chi.Router) {
+		r.Use(authenticate(s.cfg))
+		r.Post("/mcp", func(w http.ResponseWriter, r *http.Request) { handleMCP(w, r, s.store) })
+		r.Get("/memories", handle(s.store.ListHTTP))
+		r.Post("/memories", handle(s.store.AddHTTP))
+		r.Patch("/memories/{id}", handle(s.store.UpdateHTTP))
+		r.Delete("/memories/{id}", handle(s.store.DeleteHTTP))
+		r.Delete("/memories", handle(s.store.ClearHTTP))
+		r.Get("/comm/state", handle(s.comm.CommStateHTTP))
+		r.Put("/comm/consent", handle(s.comm.ConsentHTTP))
+		r.Delete("/comm", handle(s.comm.DeleteAllHTTP))
+		r.Get("/comm/meetings", handle(s.comm.MeetingsHTTP))
+		r.Post("/comm/meetings", handle(s.comm.MeetingsHTTP))
+		r.Get("/comm/meetings/{id}", handle(s.comm.MeetingHTTP))
+		r.Post("/comm/meetings/{id}/cancel", handle(s.comm.CancelMeetingHTTP))
+		r.Post("/comm/meetings/{id}/retry", handle(s.comm.RetryMeetingHTTP))
+		r.Post("/comm/meetings/{id}/commitments", handle(s.comm.ConfirmMeetingCommitmentsHTTP))
+		r.Get("/channels", handle(s.comm.ChannelsHTTP))
+		r.Get("/memory-tasks", handle(s.comm.TasksHTTP))
+		r.Patch("/memory-tasks/{kind}", handle(s.comm.PatchTaskHTTP))
+		r.Get("/memory-tasks/intervals", handle(s.store.GetIntervalsHTTP))
+		r.Put("/memory-tasks/intervals", handle(s.store.PutIntervalsHTTP))
+		r.Get("/settings/memory-collect", handle(s.store.GetIntervalsHTTP))
+		r.Put("/settings/memory-collect", handle(s.store.PutIntervalsHTTP))
+		r.Get("/comm/sources", handle(s.comm.AdminSourcesHTTP))
+		r.Patch("/comm/sources/{id}", handle(s.comm.PatchAdminSourceHTTP))
+		r.Get("/comm/usage", handle(s.comm.UsageHTTP))
+		r.Get("/comm/usage/daily", handle(s.comm.UsageDailyHTTP))
+		r.Get("/comm/people", handle(s.comm.TagsHTTP("person")))
+		r.Post("/comm/people", handle(s.comm.CreatePersonHTTP))
+		r.Get("/comm/topics", handle(s.comm.TagsHTTP("topic")))
+		r.Patch("/comm/topics/{id}", handle(s.comm.RenameTopicHTTP))
+		r.Post("/comm/topics/{id}/merge", handle(s.comm.MergeTopicHTTP))
+		r.Delete("/comm/topics/{id}", handle(s.comm.DeleteTopicHTTP))
+		r.Get("/comm/graph", handle(s.comm.GraphHTTP))
+		r.Get("/settings/comm", handle(s.store.GetSettingsHTTP))
+		r.Patch("/settings/comm", handle(s.store.PatchSettingsHTTP))
+		r.Get("/comm/notes", handle(s.comm.ListNotesHTTP))
+		r.Get("/comm/notes/{id}", handle(s.comm.GetNoteHTTP))
+		r.Patch("/comm/notes/{id}", handle(s.comm.PatchNoteHTTP))
+		r.Delete("/comm/notes/{id}", handle(s.comm.DeleteNoteHTTP))
+		r.Get("/commitments", handle(s.comm.ListCommitmentsHTTP))
+		r.Patch("/commitments/{id}", handle(s.comm.PatchCommitmentHTTP))
+		r.Post("/internal/v1/events", handle(s.EventsHTTP))
+		r.Post("/internal/v1/jobs/{kind}", handle(s.JobHTTP))
+	})
+	r.Get("/state", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"available": true}) })
+	if st, err := os.Stat(s.cfg.WebDir); err == nil && st.IsDir() {
+		files := http.StripPrefix("/plugins/memory/ui/", http.FileServer(http.Dir(s.cfg.WebDir)))
+		r.Handle("/plugins/memory/ui/*", files)
+	}
+	return r
+}
+
 // Run serves the plugin HTTP API: Manifest, MCP, jobs, lifecycle events and UI.
 func Run(ctx context.Context, cfg Config) error {
 	if cfg.DatabaseURL == "" {
@@ -91,55 +164,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("postgres: %w", err)
 	}
-	store := &MemoryStore{Pool: pool}
-	comm := &CommStore{Pool: pool}
-	r := chi.NewRouter()
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	r.Get("/plugin/manifest", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, cfg.Manifest()) })
-	r.Group(func(r chi.Router) {
-		r.Use(authenticate(cfg))
-		r.Post("/mcp", func(w http.ResponseWriter, r *http.Request) { handleMCP(w, r, store) })
-		r.Get("/memories", handle(store.ListHTTP))
-		r.Post("/memories", handle(store.AddHTTP))
-		r.Patch("/memories/{id}", handle(store.UpdateHTTP))
-		r.Delete("/memories/{id}", handle(store.DeleteHTTP))
-		r.Delete("/memories", handle(store.ClearHTTP))
-		r.Get("/comm/state", handle(comm.CommStateHTTP))
-		r.Put("/comm/consent", handle(comm.ConsentHTTP))
-		r.Delete("/comm", handle(comm.DeleteAllHTTP))
-		r.Get("/comm/meetings", handle(comm.MeetingsHTTP))
-		r.Post("/comm/meetings", handle(comm.MeetingsHTTP))
-		r.Get("/channels", handle(comm.ChannelsHTTP))
-		r.Get("/memory-tasks", handle(comm.TasksHTTP))
-		r.Patch("/memory-tasks/{kind}", handle(comm.PatchTaskHTTP))
-		r.Get("/memory-tasks/intervals", handle(store.GetIntervalsHTTP))
-		r.Put("/memory-tasks/intervals", handle(store.PutIntervalsHTTP))
-		r.Get("/comm/sources", handle(comm.AdminSourcesHTTP))
-		r.Get("/comm/people", handle(comm.TagsHTTP("person")))
-		r.Get("/comm/topics", handle(comm.TagsHTTP("topic")))
-		r.Get("/comm/graph", handle(comm.GraphHTTP))
-		r.Get("/settings/comm", handle(store.GetSettingsHTTP))
-		r.Patch("/settings/comm", handle(store.PatchSettingsHTTP))
-		r.Get("/comm/notes", handle(comm.ListNotesHTTP))
-		r.Get("/comm/notes/{id}", handle(comm.GetNoteHTTP))
-		r.Patch("/comm/notes/{id}", handle(comm.PatchNoteHTTP))
-		r.Delete("/comm/notes/{id}", handle(comm.DeleteNoteHTTP))
-		r.Get("/commitments", handle(comm.ListCommitmentsHTTP))
-		r.Patch("/commitments/{id}", handle(comm.PatchCommitmentHTTP))
-		r.Post("/internal/v1/events", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]any{"ok": true})
-		})
-		r.Post("/internal/v1/jobs/{kind}", func(w http.ResponseWriter, r *http.Request) {
-			logs(r.Context()).Info("plugin job", "kind", chi.URLParam(r, "kind"))
-			writeJSON(w, map[string]any{"result": "ok"})
-		})
-	})
-	r.Get("/state", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"available": true}) })
-	if st, err := os.Stat(cfg.WebDir); err == nil && st.IsDir() {
-		files := http.StripPrefix("/plugins/memory/ui/", http.FileServer(http.Dir(cfg.WebDir)))
-		r.Handle("/plugins/memory/ui/*", files)
-	}
-	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.Addr, Handler: NewServer(cfg, pool).Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -186,12 +211,16 @@ func handle(fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc 
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := fn(w, r); err != nil {
 			status := http.StatusBadRequest
+			code := "invalid_request"
 			if e, ok := err.(interface{ StatusCode() int }); ok {
 				status = e.StatusCode()
 			}
+			if e, ok := err.(interface{ ErrorCode() string }); ok {
+				code = e.ErrorCode()
+			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "invalid_request", "message": err.Error()}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": err.Error()}})
 		}
 	}
 }

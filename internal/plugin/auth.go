@@ -120,7 +120,7 @@ func verifyToken(ctx context.Context, cfg Config, tok string) (*CoreClaims, erro
 	if err != nil {
 		return nil, err
 	}
-	pub, err := jwks.key(ctx, cfg.JWKSURL, head.Kid)
+	pub, err := jwks.key(ctx, cfg.JWKS(), head.Kid)
 	if err != nil {
 		return nil, err
 	}

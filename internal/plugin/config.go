@@ -9,4 +9,5 @@ type Config struct {
 	PublicAPIURL string
 	JWKSURL      string
 	WebDir       string
+	Secret       string
 }

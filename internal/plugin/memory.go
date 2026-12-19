@@ -29,13 +29,23 @@ type Record struct {
 
 type httpError struct {
 	status int
+	code   string
 	msg    string
 }
 
 func (e *httpError) Error() string   { return e.msg }
 func (e *httpError) StatusCode() int { return e.status }
+func (e *httpError) ErrorCode() string {
+	if e.code != "" {
+		return e.code
+	}
+	return "invalid_request"
+}
 
 func bad(status int, msg string) error { return &httpError{status: status, msg: msg} }
+func badCode(status int, code, msg string) error {
+	return &httpError{status: status, code: code, msg: msg}
+}
 
 func cleanText(text string) (string, error) {
 	text = strings.TrimSpace(text)

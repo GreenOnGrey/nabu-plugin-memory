@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,9 +16,13 @@ var taskKinds = []string{"collect", "digest_day", "digest_week"}
 type memoryTask struct {
 	Kind      string         `json:"kind"`
 	Enabled   bool           `json:"enabled"`
+	TaskID    *uuid.UUID     `json:"taskId"`
 	Settings  map[string]any `json:"settings"`
 	Status    string         `json:"status"`
-	PauseKind *string        `json:"pauseKind,omitempty"`
+	PauseKind *string        `json:"pauseKind"`
+	NextRunAt *time.Time     `json:"nextRunAt"`
+	LastRun   any            `json:"lastRun"`
+	Schedule  any            `json:"schedule"`
 }
 
 func defaultTask(kind string) memoryTask {
@@ -81,7 +85,7 @@ func (s *CommStore) TasksHTTP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, out)
+	writeJSON(w, map[string]any{"items": out})
 	return nil
 }
 
@@ -256,44 +260,7 @@ func (s *CommStore) DeleteAllHTTP(w http.ResponseWriter, r *http.Request) error 
 	return nil
 }
 
-func (s *CommStore) MeetingsHTTP(w http.ResponseWriter, r *http.Request) error {
-	uid := userID(claimsFrom(r.Context()))
-	items := []map[string]any{}
-	if r.Method == http.MethodGet {
-		err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
-			rows, err := tx.Query(r.Context(), `SELECT id, status, title, created_at FROM comm_meetings WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100`, uid)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var status, title string
-				var created any
-				if err := rows.Scan(&id, &status, &title, &created); err != nil {
-					return err
-				}
-				items = append(items, map[string]any{"id": id, "status": status, "title": title, "createdAt": created})
-			}
-			return rows.Err()
-		})
-		if err != nil {
-			return err
-		}
-		writeJSON(w, map[string]any{"items": items})
-		return nil
-	}
-	return bad(http.StatusNotImplemented, "meeting upload is moved in the next step")
-}
-
 func (s *CommStore) ChannelsHTTP(w http.ResponseWriter, _ *http.Request) error {
 	writeJSON(w, map[string]any{"items": []map[string]any{{"kind": "web", "available": true, "reason": "always"}}})
 	return nil
 }
-
-func (s *CommStore) AdminSourcesHTTP(w http.ResponseWriter, _ *http.Request) error {
-	writeJSON(w, map[string]any{"items": []any{}})
-	return nil
-}
-
-var _ = strings.TrimSpace
