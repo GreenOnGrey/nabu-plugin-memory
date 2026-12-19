@@ -1,4 +1,5 @@
-import { Empty } from "@green-on-grey/ui-kit";
+import { MemoryPage } from "./pages/Memory";
+import { CommAdmin } from "./pages/admin/Comm";
 
 export interface PluginHostContext {
   pluginId: string;
@@ -11,7 +12,7 @@ export interface PluginHostContext {
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
-/** FTR.NAB.MEM-0004: the memory UI is moved here from nabu-web; this route is the transition shell. */
+/** FTR.NAB.MEM-0004: the memory section content moved from nabu-web. */
 export default function Routes({ admin }: PluginHostContext) {
-  return <main style={{ padding: 24 }}><Empty icon="brain" title={admin ? "Memory administration" : "Memory"} /></main>;
+  return <main className={admin ? "main" : "nbody"}>{admin ? <CommAdmin /> : <MemoryPage />}</main>;
 }

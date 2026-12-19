@@ -26,7 +26,7 @@ func LoadConfig() Config {
 	}
 	return Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: addr, Version: os.Getenv("PLUGIN_VERSION"),
 		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/"), JWKSURL: os.Getenv("NABU_JWKS_URL"),
-		PublicAPIURL: strings.TrimRight(os.Getenv("NABU_PUBLIC_API_URL"), "/")}
+		PublicAPIURL: strings.TrimRight(os.Getenv("NABU_PUBLIC_API_URL"), "/"), WebDir: envOr("WEB_DIR", "/web")}
 }
 
 // Manifest is served at GET /plugin/manifest (FTR.NAB.PLG-0001 tech §3).
@@ -45,6 +45,13 @@ func (c Config) Manifest() map[string]any {
 		"lifecycle":     map[string]any{"userData": true},
 		"capabilities":  []string{"models", "mcp", "space"},
 	}
+}
+
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
 }
 
 func versionOr(v string) string {
@@ -118,6 +125,10 @@ func Run(ctx context.Context, cfg Config) error {
 		})
 	})
 	r.Get("/state", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"available": true}) })
+	if st, err := os.Stat(cfg.WebDir); err == nil && st.IsDir() {
+		files := http.StripPrefix("/plugins/memory/ui/", http.FileServer(http.Dir(cfg.WebDir)))
+		r.Handle("/plugins/memory/ui/*", files)
+	}
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

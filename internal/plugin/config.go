@@ -8,4 +8,5 @@ type Config struct {
 	CoreURL      string
 	PublicAPIURL string
 	JWKSURL      string
+	WebDir       string
 }
