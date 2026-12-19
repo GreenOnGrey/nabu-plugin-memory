@@ -313,10 +313,21 @@ func (s *CommStore) DeleteAllHTTP(w http.ResponseWriter, r *http.Request) error 
 	}
 	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		for _, q := range []string{
+			`DELETE FROM comm_batch_reads WHERE user_id=$1`,
 			`DELETE FROM comm_note_messages WHERE user_id=$1`,
 			`DELETE FROM comm_note_tags WHERE user_id=$1`,
 			`DELETE FROM commitments WHERE user_id=$1`,
 			`DELETE FROM comm_notes WHERE user_id=$1`,
+			`DELETE FROM comm_note_days WHERE user_id=$1`,
+			`DELETE FROM comm_tag_days WHERE user_id=$1`,
+			`DELETE FROM comm_pair_days WHERE user_id=$1`,
+			`DELETE FROM comm_tag_removals WHERE user_id=$1`,
+			`DELETE FROM comm_note_vectors WHERE user_id=$1`,
+			`DELETE FROM comm_level_days WHERE user_id=$1`,
+			`DELETE FROM comm_usage WHERE user_id=$1`,
+			`DELETE FROM comm_usage_days WHERE user_id=$1`,
+			`DELETE FROM comm_usage_source_days WHERE user_id=$1`,
+			`DELETE FROM comm_compact_state WHERE user_id=$1`,
 			`DELETE FROM comm_people WHERE user_id=$1`,
 			`DELETE FROM comm_topics WHERE user_id=$1`,
 			`DELETE FROM comm_tombstones WHERE user_id=$1`,

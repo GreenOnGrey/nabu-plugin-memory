@@ -365,13 +365,33 @@ func TestCollectJobCreatesBatchesFromPluginAdapters(t *testing.T) {
 	uid := uuid.New()
 	tok := env.token(uid)
 	itemID := uuid.New()
-	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
-		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`)
+	jobID := uuid.New()
+	runID := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings, job_id) VALUES ($1,'collect',true,'active',$2,$3)`,
+		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`, jobID)
 	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
-		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
+		"jobId": jobID, "runId": runID, "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
 	})
-	if status != http.StatusOK || out["result"] != "ok" || out["batches"].(float64) != 1 || out["threads"].(float64) != 1 {
+	if status != http.StatusOK || out["result"] != "ok" || out["batches"].(float64) != 1 || out["threads"].(float64) != 1 || out["messages"].(float64) != 0 {
 		t.Fatalf("collect job: %d %+v", status, out)
+	}
+	var runStatus, runSummary string
+	if err := env.pool.QueryRow(context.Background(), `SELECT status, COALESCE(summary,'') FROM memory_task_runs WHERE id=$1`, runID).Scan(&runStatus, &runSummary); err != nil || runStatus != "succeeded" || runSummary != "messages:0 notes:0" {
+		t.Fatalf("collect task run: status=%q summary=%q err=%v", runStatus, runSummary, err)
+	}
+	status, tasks := env.json(http.MethodGet, "/memory-tasks", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("tasks status %d", status)
+	}
+	var collectTask map[string]any
+	for _, item := range tasks["items"].([]any) {
+		if m := item.(map[string]any); m["kind"] == "collect" {
+			collectTask = m
+		}
+	}
+	lastRun, _ := collectTask["lastRun"].(map[string]any)
+	if lastRun == nil || lastRun["status"] != "succeeded" || lastRun["summary"] != "messages:0 notes:0" || lastRun["at"] == nil {
+		t.Fatalf("collect last run: %+v", collectTask)
 	}
 	var threadsJSON []byte
 	var state string
@@ -387,6 +407,39 @@ func TestCollectJobCreatesBatchesFromPluginAdapters(t *testing.T) {
 	}
 	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/other", tok, map[string]any{}); status != http.StatusNotFound {
 		t.Fatalf("unknown job status %d", status)
+	}
+}
+
+func TestMemoryTaskLastRunFailure(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+	jobID := uuid.New()
+	runID := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings, job_id) VALUES ($1,'digest_day',true,'active',$2,$3)`,
+		uid, `{"time":"09:00","days":[1,2,3,4,5],"channel":"web"}`, jobID)
+	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.digest", tok, map[string]any{
+		"jobId": jobID, "runId": runID, "kind": "memory.digest", "userId": uid, "payload": map[string]any{"kind": "digest_day"},
+	}); status != http.StatusServiceUnavailable {
+		t.Fatalf("digest without core status %d", status)
+	}
+	var runStatus, errText string
+	if err := env.pool.QueryRow(context.Background(), `SELECT status, COALESCE(error_text,'') FROM memory_task_runs WHERE id=$1`, runID).Scan(&runStatus, &errText); err != nil || runStatus != "failed" || !strings.Contains(errText, "core message delivery") {
+		t.Fatalf("failed task run: status=%q error=%q err=%v", runStatus, errText, err)
+	}
+	status, tasks := env.json(http.MethodGet, "/memory-tasks", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("tasks status %d", status)
+	}
+	var dayTask map[string]any
+	for _, item := range tasks["items"].([]any) {
+		if m := item.(map[string]any); m["kind"] == "digest_day" {
+			dayTask = m
+		}
+	}
+	lastRun, _ := dayTask["lastRun"].(map[string]any)
+	if lastRun == nil || lastRun["status"] != "failed" || lastRun["error"] == nil || lastRun["at"] == nil {
+		t.Fatalf("failed last run: %+v", dayTask)
 	}
 }
 
@@ -1278,6 +1331,16 @@ func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
 	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(cursor,''), COALESCE(pending_cursor,'') FROM comm_cursors WHERE user_id=$1 AND source='fakesrc'`, uid).Scan(&cursor, &pending)
 	if msgs != 1 || tags < 1 || cms != 1 || state != "done" || cursor != "cur2" || pending != "" {
 		t.Fatalf("collected state: msgs=%d tags=%d cms=%d batch=%s cursor=%q pending=%q", msgs, tags, cms, state, cursor, pending)
+	}
+	var noteDays, tagDays, pairDays, runs, created, sourceMsgs int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_days WHERE user_id=$1 AND note_id=$2`, uid, noteID).Scan(&noteDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_tag_days WHERE user_id=$1`, uid).Scan(&tagDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_pair_days WHERE user_id=$1`, uid).Scan(&pairDays)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(runs),0)::int FROM comm_usage WHERE user_id=$1`, uid).Scan(&runs)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(created),0)::int FROM comm_usage_days WHERE user_id=$1`, uid).Scan(&created)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(messages),0)::int FROM comm_usage_source_days WHERE user_id=$1`, uid).Scan(&sourceMsgs)
+	if noteDays != 1 || tagDays < 2 || pairDays < 1 || runs != 1 || created != 1 || sourceMsgs != 1 {
+		t.Fatalf("collected aggregates: noteDays=%d tagDays=%d pairDays=%d runs=%d created=%d sourceMessages=%d", noteDays, tagDays, pairDays, runs, created, sourceMsgs)
 	}
 }
 

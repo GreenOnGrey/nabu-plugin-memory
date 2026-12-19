@@ -164,6 +164,13 @@ func (s *CommStore) processMeeting(ctx context.Context, uid, id uuid.UUID) {
 				return err
 			}
 		}
+		if err := refreshNotes(ctx, tx, uid, noteID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO comm_settings (user_id, notes_count) VALUES ($1, 1)
+			ON CONFLICT (user_id) DO UPDATE SET notes_count=comm_settings.notes_count+1, updated_at=now()`, uid); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `UPDATE comm_meetings SET status='ready', note_id=$3, title=$4, engine=$5, model=$6,
 			duration_seconds=CASE WHEN $7::int > 0 THEN $7::int ELSE duration_seconds END, finished_at=now(), updated_at=now()
 			WHERE user_id=$1 AND id=$2`, uid, id, noteID, clipRunes(strings.TrimSpace(sum.Title), 300), tr.Engine, tr.Model, int(tr.Duration))

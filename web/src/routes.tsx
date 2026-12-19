@@ -21,5 +21,10 @@ export default function Routes({ admin }: PluginHostContext) {
     void loadRuntimeConfig().finally(() => setReady(true));
   }, []);
   if (!ready) return null;
-  return admin ? <CommAdmin /> : <MemoryPage />;
+  return (
+    <>
+      <style>{".plugin-memory-page::-webkit-scrollbar{display:none}"}</style>
+      {admin ? <CommAdmin /> : <MemoryPage />}
+    </>
+  );
 }

@@ -500,6 +500,9 @@ func (s *CommStore) PatchNoteHTTP(w http.ResponseWriter, r *http.Request) error 
 				return err
 			}
 		}
+		if err := refreshNotes(r.Context(), tx, uid, id); err != nil {
+			return err
+		}
 		var err error
 		n, err = getNote(r.Context(), tx, s, uid, id)
 		return err
@@ -520,7 +523,11 @@ func (s *CommStore) DeleteNoteHTTP(w http.ResponseWriter, r *http.Request) error
 	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		var item uuid.UUID
 		var source, thread, day string
-		err := tx.QueryRow(r.Context(), `DELETE FROM comm_notes WHERE user_id=$1 AND id=$2
+		days, err := daysOfNotes(r.Context(), tx, uid, id)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(r.Context(), `DELETE FROM comm_notes WHERE user_id=$1 AND id=$2
 			RETURNING item_id, source, thread_key, day_key`, uid, id).Scan(&item, &source, &thread, &day)
 		if err == pgx.ErrNoRows {
 			return bad(http.StatusNotFound, "note not found")
@@ -528,9 +535,14 @@ func (s *CommStore) DeleteNoteHTTP(w http.ResponseWriter, r *http.Request) error
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(r.Context(), `INSERT INTO comm_tombstones (user_id, item_id, source, thread_key, day_key)
-			VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, uid, item, source, thread, day)
-		return err
+		if _, err := tx.Exec(r.Context(), `INSERT INTO comm_tombstones (user_id, item_id, source, thread_key, day_key)
+			VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, uid, item, source, thread, day); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `UPDATE comm_settings SET notes_count=GREATEST(notes_count-1,0), updated_at=now() WHERE user_id=$1`, uid); err != nil {
+			return err
+		}
+		return refreshDays(r.Context(), tx, uid, days)
 	})
 	if err != nil {
 		return err

@@ -156,7 +156,7 @@ func (s *Server) runCompactJob(w http.ResponseWriter, r *http.Request, in jobReq
 			failed++
 			continue
 		}
-		if err := s.applyCompact(ctx, g, a); err != nil {
+		if err := s.applyCompact(ctx, g, a, ans.CostUSD); err != nil {
 			failed++
 			continue
 		}
@@ -166,7 +166,7 @@ func (s *Server) runCompactJob(w http.ResponseWriter, r *http.Request, in jobReq
 	return nil
 }
 
-func (s *Server) applyCompact(ctx context.Context, g compactGroup, a *compactAnswer) error {
+func (s *Server) applyCompact(ctx context.Context, g compactGroup, a *compactAnswer, costUSD float64) error {
 	return s.comm.asUser(ctx, g.userID, func(tx pgx.Tx) error {
 		// Re-check that the notes are still the same day records.
 		var n int
@@ -216,16 +216,29 @@ func (s *Server) applyCompact(ctx context.Context, g compactGroup, a *compactAns
 			ON CONFLICT DO NOTHING`, g.userID, newID, g.ids); err != nil {
 			return err
 		}
+		oldDays, err := daysOfNotes(ctx, tx, g.userID, g.ids...)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE commitments SET note_id=$2, updated_at=now() WHERE user_id=$1 AND note_id=ANY($3)`, g.userID, newID, g.ids); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM comm_notes WHERE user_id=$1 AND id=ANY($2)`, g.userID, g.ids); err != nil {
 			return err
 		}
+		if err := refreshNotes(ctx, tx, g.userID, newID); err != nil {
+			return err
+		}
+		if err := refreshDays(ctx, tx, g.userID, oldDays); err != nil {
+			return err
+		}
+		if err := addUsageCompact(ctx, tx, g.userID, costUSD, g.charsIn, len([]rune(a.Summary)), true, false); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE comm_settings SET notes_count=GREATEST(notes_count-$2,0), updated_at=now() WHERE user_id=$1`, g.userID, len(g.ids)-1); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO comm_compact_state (user_id, last_at, last_night, failed_nights)
+		_, err = tx.Exec(ctx, `INSERT INTO comm_compact_state (user_id, last_at, last_night, failed_nights)
 			VALUES ($1, now(), now()::date, 0)
 			ON CONFLICT (user_id) DO UPDATE SET last_at=now(), failed_nights=0`, g.userID)
 		return err

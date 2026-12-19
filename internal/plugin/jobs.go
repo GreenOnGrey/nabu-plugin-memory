@@ -24,6 +24,45 @@ type jobRequest struct {
 	LeaseUntil *time.Time      `json:"leaseUntil"`
 }
 
+// jobCapture buffers the response of a job run so its result can be recorded
+// as the last run of the memory task before the answer goes to the core.
+type jobCapture struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func newJobCapture() *jobCapture {
+	return &jobCapture{header: make(http.Header)}
+}
+
+func (c *jobCapture) Header() http.Header { return c.header }
+
+func (c *jobCapture) WriteHeader(status int) {
+	if c.status == 0 {
+		c.status = status
+	}
+}
+
+func (c *jobCapture) Write(p []byte) (int, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
+	}
+	return c.body.Write(p)
+}
+
+func (c *jobCapture) copyTo(w http.ResponseWriter) {
+	for k, v := range c.header {
+		w.Header()[k] = v
+	}
+	status := c.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(c.body.Bytes())
+}
+
 // JobHTTP runs one scheduled plugin job (FTR.NAB.PLG-0001 R6, FTR.NAB.MEM-0004 R4).
 func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 	var in jobRequest
@@ -31,6 +70,30 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 		return bad(http.StatusBadRequest, "invalid JSON body")
 	}
 	kind := chi.URLParam(r, "kind")
+	var run *memoryTaskRun
+	if in.UserID != nil && *in.UserID != uuid.Nil {
+		run = s.startMemoryTaskRun(r.Context(), *in.UserID, in)
+	}
+	capture := newJobCapture()
+	err := s.dispatchJob(capture, r, kind, in)
+	if run != nil {
+		ctx := context.WithoutCancel(r.Context())
+		if err != nil {
+			s.finishMemoryTaskRun(ctx, *run, false, "", err.Error())
+		} else if capture.status >= 400 {
+			s.finishMemoryTaskRun(ctx, *run, false, "", strings.TrimSpace(capture.body.String()))
+		} else {
+			s.finishMemoryTaskRun(ctx, *run, true, jobRunSummary(kind, capture.body.Bytes()), "")
+		}
+	}
+	if err != nil {
+		return err
+	}
+	capture.copyTo(w)
+	return nil
+}
+
+func (s *Server) dispatchJob(w http.ResponseWriter, r *http.Request, kind string, in jobRequest) error {
 	switch kind {
 	case "memory.collect":
 		if in.UserID == nil || *in.UserID == uuid.Nil {
@@ -40,11 +103,11 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return bad(http.StatusBadGateway, "collection: "+err.Error())
 		}
-		notes, commitments, err := s.comm.processQueuedCollection(r.Context(), *in.UserID, 10)
+		notes, commitments, messages, err := s.comm.processQueuedCollection(r.Context(), *in.UserID, 10)
 		if err != nil {
 			return bad(http.StatusBadGateway, "collection processing: "+err.Error())
 		}
-		writeJSON(w, map[string]any{"result": "ok", "batches": batches, "threads": threads, "notes": notes, "commitments": commitments})
+		writeJSON(w, map[string]any{"result": "ok", "batches": batches, "threads": threads, "messages": messages, "notes": notes, "commitments": commitments})
 		return nil
 	case "memory.embed":
 		return s.runEmbedJob(w, r, in)
