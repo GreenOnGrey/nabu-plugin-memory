@@ -6,6 +6,7 @@ Implemented in this repository:
 
 - manifest, health, signed core JWT authentication and static UI entry;
 - long-term memory facts (`/memories`, MCP `memory_save`, `memory_search`, `memory_delete`);
+- user MCP tools for communications after consent (`comm_search`, `commitment_list`, `commitment_update`, `commitment_create`);
 - communications notes, commitments, people, topics, graph, consent, memory tasks and settings;
 - meetings list/card/cancel/retry and confirmed meeting commitments (audio upload awaits the plugin space gateway);
 - communication usage statistics, plugin settings and collection intervals;

@@ -516,3 +516,117 @@ func TestEmbedJobUsesCoreModelGateway(t *testing.T) {
 		t.Fatalf("second embed job: %d %+v calls=%d", status, out, calls)
 	}
 }
+
+func TestMCPCommToolsAndConsent(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	other := uuid.New()
+	tok := env.token(uid)
+	otherTok := env.token(other)
+
+	mcpCall := func(token, name string, args map[string]any) (string, bool) {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/mcp", token, map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": args},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("mcp %s status %d", name, status)
+		}
+		res := out["result"].(map[string]any)
+		content := res["content"].([]any)[0].(map[string]any)
+		return content["text"].(string), res["isError"].(bool)
+	}
+	toolsList := func(token string) []any {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/mcp", token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": map[string]any{}})
+		if status != http.StatusOK {
+			t.Fatalf("tools/list status %d", status)
+		}
+		return out["result"].(map[string]any)["tools"].([]any)
+	}
+
+	if n := len(toolsList(tok)); n != 3 {
+		t.Fatalf("without consent only memory tools are offered: %d", n)
+	}
+	if _, isErr := mcpCall(tok, "comm_search", map[string]any{"query": "x"}); !isErr {
+		t.Fatal("comm_search without consent must fail")
+	}
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	if n := len(toolsList(tok)); n != 7 {
+		t.Fatalf("with consent 7 tools are offered: %d", n)
+	}
+	if n := len(toolsList(otherTok)); n != 3 {
+		t.Fatalf("other user has no consent: %d", n)
+	}
+
+	// Person, topic and a note.
+	status, person := env.json(http.MethodPost, "/comm/people", tok, map[string]any{"name": "Alice", "email": "alice@example.com"})
+	if status != http.StatusCreated {
+		t.Fatalf("person status %d", status)
+	}
+	personID, _ := uuid.Parse(person["id"].(string))
+	noteID := insertNote(t, env.pool, uid, "Project alpha", "agreed to send the report")
+	var topicID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_topics (user_id, name, name_key) VALUES ($1,'Alpha','alpha') RETURNING id`, uid).Scan(&topicID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, env.pool, `INSERT INTO comm_note_tags (user_id, note_id, kind, tag_id) VALUES ($1,$2,'person',$3)`, uid, noteID, personID)
+	mustExec(t, env.pool, `INSERT INTO comm_note_tags (user_id, note_id, kind, tag_id) VALUES ($1,$2,'topic',$3)`, uid, noteID, topicID)
+
+	text, isErr := mcpCall(tok, "comm_search", map[string]any{"query": "alpha", "person": "Alice", "topic": "Alpha"})
+	if isErr || !strings.Contains(text, "Project alpha") || !strings.Contains(text, "Alice") || !strings.Contains(text, "agreed to send the report") {
+		t.Fatalf("comm_search: isErr=%v %q", isErr, text)
+	}
+	if text, isErr = mcpCall(tok, "comm_search", map[string]any{"person": "Nobody"}); !isErr || !strings.Contains(text, "no person") {
+		t.Fatalf("comm_search unknown person: isErr=%v %q", isErr, text)
+	}
+
+	text, isErr = mcpCall(tok, "commitment_create", map[string]any{"text": "Send the report", "direction": "mine", "person": "Alice", "due": "2026-12-31"})
+	if isErr || !strings.Contains(text, "Saved [") {
+		t.Fatalf("commitment_create: isErr=%v %q", isErr, text)
+	}
+	var cid uuid.UUID
+	var direction, origin, personName string
+	var due string
+	if err := env.pool.QueryRow(context.Background(), `SELECT c.id, c.direction, c.origin, c.due::text, COALESCE(p.name,'')
+		FROM commitments c LEFT JOIN comm_people p ON p.id=c.person_id WHERE c.user_id=$1 AND c.text='Send the report'`, uid).
+		Scan(&cid, &direction, &origin, &due, &personName); err != nil {
+		t.Fatalf("created commitment: %v", err)
+	}
+	if direction != "mine" || origin != "chat" || due != "2026-12-31" || personName != "Alice" {
+		t.Fatalf("created commitment: %s %s %s %s", direction, origin, due, personName)
+	}
+	// A person known only by a name is created without an email.
+	if text, isErr = mcpCall(tok, "commitment_create", map[string]any{"text": "Review budget", "direction": "theirs", "person": "Bob"}); isErr {
+		t.Fatalf("commitment_create named person: %q", text)
+	}
+	var bobCount int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_people WHERE user_id=$1 AND name='Bob' AND email IS NULL`, uid).Scan(&bobCount); err != nil || bobCount != 1 {
+		t.Fatalf("Bob person: %d %v", bobCount, err)
+	}
+
+	text, isErr = mcpCall(tok, "commitment_list", map[string]any{"state": "open"})
+	if isErr || !strings.Contains(text, "Send the report") || !strings.Contains(text, "Review budget") || !strings.Contains(text, "Alice") {
+		t.Fatalf("commitment_list: isErr=%v %q", isErr, text)
+	}
+	text, isErr = mcpCall(tok, "commitment_update", map[string]any{"id": cid.String(), "state": "done"})
+	if isErr || !strings.Contains(text, "Updated") {
+		t.Fatalf("commitment_update: isErr=%v %q", isErr, text)
+	}
+	var state string
+	var closedBy *string
+	if err := env.pool.QueryRow(context.Background(), `SELECT state, closed_by FROM commitments WHERE id=$1`, cid).Scan(&state, &closedBy); err != nil || state != "done" || closedBy == nil || *closedBy != "agent" {
+		t.Fatalf("closed commitment: %s %v %v", state, closedBy, err)
+	}
+	text, isErr = mcpCall(tok, "commitment_list", map[string]any{"state": "closed"})
+	if isErr || !strings.Contains(text, "Send the report") || !strings.Contains(text, "by agent") {
+		t.Fatalf("closed commitment_list: isErr=%v %q", isErr, text)
+	}
+	text, isErr = mcpCall(tok, "commitment_update", map[string]any{"id": cid.String(), "due": ""})
+	if isErr || !strings.Contains(text, "no due day") {
+		t.Fatalf("clear due: isErr=%v %q", isErr, text)
+	}
+}

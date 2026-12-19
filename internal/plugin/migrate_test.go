@@ -70,11 +70,26 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 			notes_count integer NOT NULL DEFAULT 0,
 			updated_at timestamptz NOT NULL DEFAULT now()
 		);
+		CREATE TABLE scheduled_tasks (
+			id uuid PRIMARY KEY, user_id uuid NOT NULL, title text NOT NULL DEFAULT '', instruction text NOT NULL DEFAULT '',
+			schedule_kind text NOT NULL DEFAULT 'cron', run_at timestamptz, cron text, timezone text NOT NULL DEFAULT 'UTC',
+			channel text NOT NULL DEFAULT 'web', status text NOT NULL DEFAULT 'active', pause_kind text, pause_reason text,
+			settings jsonb NOT NULL DEFAULT '{}', next_run_at timestamptz, failures integer NOT NULL DEFAULT 0,
+			created_at timestamptz NOT NULL DEFAULT now(), kind text NOT NULL DEFAULT 'agent'
+		);
+		CREATE TABLE task_runs (
+			id uuid PRIMARY KEY, task_id uuid NOT NULL, scheduled_for timestamptz, status text NOT NULL,
+			summary text, error_class text, error_text text, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz
+		);
 		INSERT INTO memories (id, user_id, text, source, pinned, created_at, updated_at)
 		VALUES ('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222','migrated fact','user',true,'2026-01-02T03:04:05Z','2026-01-02T03:04:05Z'),
 		       ('33333333-3333-3333-3333-333333333333','22222222-2222-2222-2222-222222222222','second fact','user',false,'2026-01-03T03:04:05Z','2026-01-03T03:04:05Z');
 		INSERT INTO comm_settings (user_id, consent_at, consent_version, notes_count)
 		VALUES ('22222222-2222-2222-2222-222222222222','2026-01-01T00:00:00Z','1',7);
+		INSERT INTO scheduled_tasks (id, user_id, title, instruction, schedule_kind, cron, timezone, channel, status, settings, next_run_at, kind)
+		VALUES ('44444444-4444-4444-4444-444444444444','22222222-2222-2222-2222-222222222222','Communications collection','','cron','0 * * * *','UTC','web','active','{"interval":"4h"}','2026-01-04T00:00:00Z','memory_collect');
+		INSERT INTO task_runs (id, task_id, scheduled_for, status, summary, started_at, finished_at)
+		VALUES ('55555555-5555-5555-5555-555555555555','44444444-4444-4444-4444-444444444444','2026-01-03T00:00:00Z','succeeded','ok','2026-01-03T00:00:00Z','2026-01-03T00:01:00Z');
 	`)
 	if err != nil {
 		t.Fatalf("seed source: %v", err)
@@ -112,6 +127,26 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 	}
 	if verified["comm_meetings"].Status != "absent_in_source" {
 		t.Fatalf("absent table report: %+v", verified["comm_meetings"])
+	}
+	if verified["scheduled_tasks"].Status != "verified" || verified["scheduled_tasks"].TargetRows != 1 {
+		t.Fatalf("scheduled_tasks report: %+v", verified["scheduled_tasks"])
+	}
+	if verified["task_runs"].Status != "verified" || verified["task_runs"].TargetRows != 1 {
+		t.Fatalf("task_runs report: %+v", verified["task_runs"])
+	}
+	var kind, status, title, interval, lastStatus string
+	var enabled bool
+	var nextAt bool
+	if err := pool.QueryRow(ctx, `SELECT kind, enabled, status, title, settings->>'interval', next_run_at IS NOT NULL, last_run->>'status'
+		FROM memory_tasks WHERE user_id='22222222-2222-2222-2222-222222222222'`).Scan(&kind, &enabled, &status, &title, &interval, &nextAt, &lastStatus); err != nil {
+		t.Fatalf("migrated memory task: %v", err)
+	}
+	if kind != "collect" || !enabled || status != "active" || title != "Communications collection" || interval != "4h" || !nextAt || lastStatus != "succeeded" {
+		t.Fatalf("migrated memory task: kind=%q enabled=%v status=%q title=%q interval=%q next=%v last=%q", kind, enabled, status, title, interval, nextAt, lastStatus)
+	}
+	var taskRuns int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM memory_task_runs`).Scan(&taskRuns); err != nil || taskRuns != 1 {
+		t.Fatalf("migrated task runs: %d %v", taskRuns, err)
 	}
 	// A mismatch between source and target must fail verification.
 	if _, err := pool.Exec(ctx, `UPDATE memories SET text='corrupted' WHERE id='11111111-1111-1111-1111-111111111111'`); err != nil {

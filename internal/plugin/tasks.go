@@ -25,6 +25,80 @@ type memoryTask struct {
 	Schedule  any            `json:"schedule"`
 }
 
+type taskSchedule struct {
+	Kind     string     `json:"kind"`
+	At       *time.Time `json:"at,omitempty"`
+	Cron     string     `json:"cron,omitempty"`
+	Timezone string     `json:"timezone"`
+	Human    string     `json:"human,omitempty"`
+}
+
+const memoryTaskCols = `kind, enabled, settings, task_id, schedule_kind, run_at, COALESCE(cron,''), timezone, channel,
+	COALESCE(status,'off'), pause_kind, pause_reason, next_run_at, failures, last_run, created_at, COALESCE(title,''), COALESCE(instruction,'')`
+
+func scanMemoryTask(row pgx.Row) (memoryTask, error) {
+	var (
+		kind           string
+		enabled        bool
+		raw            []byte
+		taskID         *uuid.UUID
+		scheduleKind   *string
+		runAt          *time.Time
+		cron, timezone string
+		channel        string
+		status         string
+		pauseKind      *string
+		pauseReason    *string
+		nextRunAt      *time.Time
+		failures       int
+		lastRunRaw     []byte
+		createdAt      *time.Time
+		title, instr   string
+	)
+	if err := row.Scan(&kind, &enabled, &raw, &taskID, &scheduleKind, &runAt, &cron, &timezone, &channel,
+		&status, &pauseKind, &pauseReason, &nextRunAt, &failures, &lastRunRaw, &createdAt, &title, &instr); err != nil {
+		return memoryTask{}, err
+	}
+	t := defaultTask(kind)
+	t.Enabled = enabled
+	t.TaskID = taskID
+	t.PauseKind = pauseKind
+	t.NextRunAt = nextRunAt
+	t.Status = status
+	if status == "" {
+		if enabled {
+			t.Status = "active"
+		} else {
+			t.Status = "off"
+		}
+	}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &t.Settings)
+	}
+	if len(lastRunRaw) > 0 && string(lastRunRaw) != "null" {
+		var lr any
+		if json.Unmarshal(lastRunRaw, &lr) == nil {
+			t.LastRun = lr
+		}
+	}
+	if scheduleKind != nil && *scheduleKind != "" {
+		human := *scheduleKind
+		if cron != "" {
+			human = cron
+		} else if runAt != nil {
+			human = runAt.Format(time.RFC3339)
+		}
+		t.Schedule = taskSchedule{Kind: *scheduleKind, At: runAt, Cron: cron, Timezone: timezone, Human: human}
+	}
+	_ = failures
+	_ = pauseReason
+	_ = channel
+	_ = createdAt
+	_ = title
+	_ = instr
+	return t, nil
+}
+
 func defaultTask(kind string) memoryTask {
 	settings := map[string]any{}
 	switch kind {
@@ -40,29 +114,22 @@ func defaultTask(kind string) memoryTask {
 
 func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID) ([]memoryTask, error) {
 	byKind := map[string]memoryTask{}
-	rows, err := tx.Query(ctx, `SELECT kind, enabled, settings FROM memory_tasks WHERE user_id=$1`, uid)
+	rows, err := tx.Query(ctx, `SELECT `+memoryTaskCols+` FROM memory_tasks WHERE user_id=$1`, uid)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var kind string
-		var enabled bool
-		var raw []byte
-		if err := rows.Scan(&kind, &enabled, &raw); err != nil {
+		t, err := scanMemoryTask(rows)
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		t := defaultTask(kind)
-		t.Enabled = enabled
-		_ = json.Unmarshal(raw, &t.Settings)
-		if enabled {
-			t.Status = "active"
-		} else {
-			t.Status = "off"
-		}
-		byKind[kind] = t
+		byKind[t.Kind] = t
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	out := make([]memoryTask, 0, len(taskKinds))
 	for _, kind := range taskKinds {
 		if t, ok := byKind[kind]; ok {
@@ -71,7 +138,7 @@ func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID) ([]memo
 			out = append(out, defaultTask(kind))
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *CommStore) TasksHTTP(w http.ResponseWriter, r *http.Request) error {
@@ -108,17 +175,13 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 	}
 	var out memoryTask
 	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
-		var enabled bool
-		var raw []byte
-		err := tx.QueryRow(r.Context(), `SELECT enabled, settings FROM memory_tasks WHERE user_id=$1 AND kind=$2`, uid, kind).Scan(&enabled, &raw)
+		t, err := scanMemoryTask(tx.QueryRow(r.Context(), `SELECT `+memoryTaskCols+` FROM memory_tasks WHERE user_id=$1 AND kind=$2`, uid, kind))
 		if err == pgx.ErrNoRows {
 			out = defaultTask(kind)
 		} else if err != nil {
 			return err
 		} else {
-			out = defaultTask(kind)
-			out.Enabled = enabled
-			_ = json.Unmarshal(raw, &out.Settings)
+			out = t
 		}
 		if in.Enabled != nil {
 			out.Enabled = *in.Enabled
@@ -130,13 +193,16 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 		}
 		if out.Enabled {
 			out.Status = "active"
+			if out.PauseKind != nil && *out.PauseKind == "archived" {
+				out.PauseKind = nil
+			}
 		} else {
 			out.Status = "off"
 		}
 		b, _ := json.Marshal(out.Settings)
-		_, err = tx.Exec(r.Context(), `INSERT INTO memory_tasks (user_id, kind, enabled, settings) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (user_id, kind) DO UPDATE SET enabled=EXCLUDED.enabled, settings=EXCLUDED.settings, updated_at=now()`,
-			uid, kind, out.Enabled, b)
+		_, err = tx.Exec(r.Context(), `INSERT INTO memory_tasks (user_id, kind, enabled, settings, status) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (user_id, kind) DO UPDATE SET enabled=EXCLUDED.enabled, settings=EXCLUDED.settings, status=EXCLUDED.status, updated_at=now()`,
+			uid, kind, out.Enabled, b, out.Status)
 		return err
 	})
 	if err != nil {
