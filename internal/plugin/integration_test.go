@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/GreenOnGrey/nabu-plugin-memory/internal/collect"
 )
 
 func TestMemoryHTTPAndMCP(t *testing.T) {
@@ -356,33 +358,28 @@ func TestLifecycleEventsKeepAndPurgeData(t *testing.T) {
 	}
 }
 
-func TestCollectJobCallsCoreAgentRuns(t *testing.T) {
-	var gotPath, gotAuth string
-	var gotBody map[string]any
-	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		gotAuth = r.Header.Get("Authorization")
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"runId":"11111111-1111-1111-1111-111111111111","status":"queued"}`))
-	}))
-	defer core.Close()
-	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+func TestCollectJobCreatesBatchesFromPluginAdapters(t *testing.T) {
+	collect.Register(&fakeSourceAdapter{})
+	env := testEnvWith(t, nil)
 	uid := uuid.New()
 	tok := env.token(uid)
-	jobID, runID := uuid.New(), uuid.New()
+	itemID := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
+		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`)
 	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
-		"jobId": jobID, "runId": runID, "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
+		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
 	})
-	if status != http.StatusOK || out["result"] != "ok" || out["runId"] != "11111111-1111-1111-1111-111111111111" {
+	if status != http.StatusOK || out["result"] != "ok" || out["batches"].(float64) != 1 || out["threads"].(float64) != 1 {
 		t.Fatalf("collect job: %d %+v", status, out)
 	}
-	if gotPath != "/internal/v1/plugins/memory/agent-runs" || gotAuth != "Bearer secret" {
-		t.Fatalf("core call: path=%q auth=%q", gotPath, gotAuth)
+	var threadsJSON []byte
+	var state string
+	if err := env.pool.QueryRow(context.Background(), `SELECT status, threads::text FROM comm_batches WHERE user_id=$1`, uid).Scan(&state, &threadsJSON); err != nil || state != "queued" || !strings.Contains(string(threadsJSON), "t1") {
+		t.Fatalf("batch: %s %s %v", state, string(threadsJSON), err)
 	}
-	if gotBody["agent"] != "memory-collector" || gotBody["userId"] != uid.String() || gotBody["idempotencyKey"] != jobID.String()+":"+runID.String() {
-		t.Fatalf("core body: %+v", gotBody)
+	var pending string
+	if err := env.pool.QueryRow(context.Background(), `SELECT COALESCE(pending_cursor,'') FROM comm_cursors WHERE user_id=$1 AND item_id=$2 AND source='fakesrc'`, uid, itemID).Scan(&pending); err != nil || pending != "cur2" {
+		t.Fatalf("pending cursor: %q %v", pending, err)
 	}
 	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{"kind": "memory.collect"}); status != http.StatusUnprocessableEntity {
 		t.Fatalf("collect without user status %d", status)
@@ -390,9 +387,27 @@ func TestCollectJobCallsCoreAgentRuns(t *testing.T) {
 	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/other", tok, map[string]any{}); status != http.StatusNotFound {
 		t.Fatalf("unknown job status %d", status)
 	}
-	if status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.compact", tok, map[string]any{}); status != http.StatusOK || out["skipped"] != "model_not_configured" {
-		t.Fatalf("compact without model: %d %+v", status, out)
-	}
+}
+
+type fakeSourceAdapter struct{}
+
+func (f *fakeSourceAdapter) Kind() string { return "fake" }
+func (f *fakeSourceAdapter) Sources() []collect.Source {
+	return []collect.Source{{Key: "fakesrc", Title: "Fake"}}
+}
+func (f *fakeSourceAdapter) ReadTools() []string                        { return []string{"read"} }
+func (f *fakeSourceAdapter) Link(string, collect.Thread, string) string { return "" }
+func (f *fakeSourceAdapter) TimePrecision(string) string                { return "day" }
+func (f *fakeSourceAdapter) CheckTools([]string) error                  { return nil }
+func (f *fakeSourceAdapter) ReadCall(string, collect.Thread) collect.ToolCall {
+	return collect.ToolCall{Tool: "read", Args: map[string]any{}}
+}
+func (f *fakeSourceAdapter) ThreadOf(string, json.RawMessage) (string, bool) { return "t1", true }
+func (f *fakeSourceAdapter) ReadIdentifiers(string, json.RawMessage, json.RawMessage) []collect.Identifier {
+	return nil
+}
+func (f *fakeSourceAdapter) Changes(context.Context, collect.Caller, string, string, time.Time, time.Time, collect.Exclusions) (collect.ChangeSet, error) {
+	return collect.ChangeSet{Cursor: "cur2", Threads: []collect.Thread{{Key: "t1", DayKey: "2026-12-19", Messages: []collect.Msg{{ID: "m1"}}}}}, nil
 }
 
 var _ = os.Getenv
