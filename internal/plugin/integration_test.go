@@ -634,6 +634,53 @@ func TestAdminUsageAndSources(t *testing.T) {
 	}
 }
 
+func TestAdminUsageIncludesEmailsLevelsAndLastRun(t *testing.T) {
+	uid := uuid.New()
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/v1/plugins/memory/users/emails" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"emails":{"` + uid.String() + `":"makarkhin@gmail.com"}}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	tok := env.token(uid)
+	mustExec(t, env.pool, `INSERT INTO comm_settings (user_id, consent_at, notes_count) VALUES ($1, now(), 5)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_usage (user_id, month, runs, cost_usd, compact_cost_usd) VALUES ($1, '2026-12-01', 2, 1.5, 0.5)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_level_days (user_id, day, level, records) VALUES ($1, '2026-12-01', 'day', 2), ($1, '2026-12-01', 'commitments_open', 3)`, uid)
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status) VALUES ($1, 'collect', true, 'active')`, uid)
+	mustExec(t, env.pool, `INSERT INTO memory_task_runs (id, task_id, user_id, status, summary, started_at) VALUES ($1, $2, $3, 'succeeded', 'paused:source_access', '2026-12-02T10:00:00Z')`,
+		uuid.New(), uuid.New(), uid)
+	status, out := env.json(http.MethodGet, "/comm/usage?month=2026-12", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("usage status %d: %+v", status, out)
+	}
+	if enabled := out["enabledUsers"].(float64); enabled != 1 {
+		t.Fatalf("enabled users: %+v", out["enabledUsers"])
+	}
+	outcomes := out["collect"].(map[string]any)["outcomes"].(map[string]any)
+	if outcomes["source_access"].(float64) != 1 {
+		t.Fatalf("outcomes: %+v", outcomes)
+	}
+	items := out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items: %+v", items)
+	}
+	row := items[0].(map[string]any)
+	if row["email"] != "makarkhin@gmail.com" {
+		t.Fatalf("email: %+v", row["email"])
+	}
+	if row["levels"].(map[string]any)["day"].(float64) != 2 || row["openCommitments"].(float64) != 3 {
+		t.Fatalf("row levels: %+v", row)
+	}
+	last, ok := row["lastCollect"].(map[string]any)
+	if !ok || last["outcome"] != "source_access" {
+		t.Fatalf("last collect: %+v", row["lastCollect"])
+	}
+}
+
 func TestSourcesProxyCoreCatalog(t *testing.T) {
 	var gotMethod, gotPath, gotAuth string
 	var gotBody map[string]any
