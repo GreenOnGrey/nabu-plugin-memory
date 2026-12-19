@@ -52,6 +52,22 @@ func parseMonth(r *http.Request) (time.Time, error) {
 	return time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC), nil
 }
 
+type usageLastCollect struct {
+	At      time.Time `json:"at"`
+	Outcome string    `json:"outcome"`
+}
+
+// usageOutcomeSQL classifies a run of the collect task: the summary of a
+// successful tick names busy and the rate limit, a pause names the missing
+// access, a failure its class.
+const usageOutcomeSQL = `CASE
+	WHEN tr.status = 'failed' AND tr.error_class = 'timeout' THEN 'timeout'
+	WHEN tr.status = 'failed' THEN 'error'
+	WHEN tr.summary = 'busy' THEN 'busy'
+	WHEN tr.summary LIKE 'rate_limited%' THEN 'rate_limited'
+	WHEN tr.summary = 'paused:source_access' THEN 'source_access'
+	ELSE 'ok' END`
+
 type usageRow struct {
 	UserID          uuid.UUID   `json:"userId"`
 	Email           string      `json:"email"`
@@ -78,6 +94,7 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	next := first.AddDate(0, 1, 0)
+	brokenOnly := r.URL.Query().Get("broken") == "true"
 	settings, err := (&MemoryStore{Pool: s.Pool}).commSettings(r.Context())
 	if err != nil {
 		return err
@@ -91,7 +108,7 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `SELECT
-			(SELECT count(*) FROM comm_settings),
+			(SELECT count(*) FROM memory_tasks WHERE kind='collect' AND status IN ('active','paused')),
 			(SELECT count(*) FROM comm_usage WHERE month=$1 AND runs>0),
 			(SELECT COALESCE(sum(notes_count),0) FROM comm_settings),
 			(SELECT COALESCE(sum(cost_usd),0)::float8 FROM comm_usage WHERE month=$1),
@@ -121,7 +138,19 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 	commitments := map[string]int{"open": 0, "closedInMonth": 0, "overdue": 0}
 	outcomes := map[string]int{"ok": 0, "busy": 0, "rate_limited": 0, "source_access": 0, "timeout": 0, "error": 0}
 	sources := []map[string]any{}
-	items := []usageRow{}
+	titles := map[uuid.UUID]string{}
+	if coreItems, err := s.coreSources(r.Context()); err == nil {
+		for _, it := range coreItems {
+			title := it.Title
+			if title == "" {
+				title = it.Name
+			}
+			if title != "" {
+				titles[it.ID] = title
+			}
+		}
+	}
+	var items []usageRow
 	err = pgxBegin(r.Context(), s.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(r.Context(), `SELECT set_config('nabu.maintenance','on',true)`); err != nil {
 			return err
@@ -157,8 +186,30 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		rows.Close()
-		srows, err := tx.Query(r.Context(), `SELECT item_id, source, sum(messages)::int FROM comm_usage_source_days
-			WHERE day>=$1 AND day<$2 GROUP BY 1,2 ORDER BY 3 DESC`, first, next)
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(r.Context(), `SELECT `+usageOutcomeSQL+`, count(*)
+			FROM memory_task_runs tr JOIN memory_tasks t ON t.user_id=tr.user_id AND t.kind='collect'
+			WHERE tr.started_at>=$1 AND tr.started_at<$2 AND tr.status<>'running' GROUP BY 1`, first, next)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var k string
+			var n int
+			if err := rows.Scan(&k, &n); err != nil {
+				rows.Close()
+				return err
+			}
+			outcomes[k] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		srows, err := tx.Query(r.Context(), `SELECT d.item_id, d.source, sum(d.messages)::int FROM comm_usage_source_days d
+			WHERE d.day>=$1 AND d.day<$2 GROUP BY 1,2 ORDER BY 3 DESC`, first, next)
 		if err != nil {
 			return err
 		}
@@ -170,37 +221,35 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 				srows.Close()
 				return err
 			}
-			sources = append(sources, map[string]any{"itemId": id, "source": source, "title": source, "messages": messages})
+			title := source
+			if t := titles[id]; t != "" {
+				title = t
+			}
+			sources = append(sources, map[string]any{"itemId": id, "source": source, "title": title, "messages": messages})
 		}
 		srows.Close()
-		urows, err := tx.Query(r.Context(), `SELECT u.user_id, COALESCE(s.notes_count,0), u.runs, u.cost_usd::float8, u.compact_cost_usd::float8,
-			c.last_at, COALESCE(c.failed_nights,0)>=3,
-			(SELECT count(*) FROM commitments c2 WHERE c2.user_id=u.user_id AND c2.state='open'),
-			(SELECT count(*) FROM comm_meetings m WHERE m.user_id=u.user_id AND m.meeting_at>=$1 AND m.meeting_at<$2),
-			(SELECT COALESCE(sum(duration_seconds),0)/60 FROM comm_meetings m WHERE m.user_id=u.user_id AND m.meeting_at>=$1 AND m.meeting_at<$2 AND m.status='ready')
-			FROM comm_usage u LEFT JOIN comm_settings s ON s.user_id=u.user_id LEFT JOIN comm_compact_state c ON c.user_id=u.user_id
-			WHERE u.month=$1 ORDER BY u.cost_usd DESC, u.user_id`, first, next)
-		if err != nil {
+		if err := srows.Err(); err != nil {
 			return err
 		}
-		for urows.Next() {
-			var x usageRow
-			if err := urows.Scan(&x.UserID, &x.Notes, &x.Runs, &x.CostUSD, &x.CostCompact, &x.LastCompactAt, &x.CompactBroken,
-				&x.OpenCommitments, &x.Meetings, &x.MeetingMinutes); err != nil {
-				urows.Close()
-				return err
-			}
-			x.CostCollect = x.CostUSD - x.CostCompact
-			if settings.MonthlyLimitUSD > 0 {
-				x.LimitUsedPct = int(x.CostUSD / settings.MonthlyLimitUSD * 100)
-			}
-			items = append(items, x)
-		}
-		urows.Close()
-		return urows.Err()
+		items, err = s.usageRows(r.Context(), tx, first, next, settings.MonthlyLimitUSD, brokenOnly)
+		return err
 	})
 	if err != nil {
 		return err
+	}
+	if len(items) > 0 {
+		ids := make([]uuid.UUID, 0, len(items))
+		for _, x := range items {
+			ids = append(ids, x.UserID)
+		}
+		if emails, err := s.coreUserEmails(r.Context(), ids); err == nil {
+			for i := range items {
+				items[i].Email = emails[items[i].UserID]
+			}
+		}
+	}
+	if items == nil {
+		items = []usageRow{}
 	}
 	out["enabledUsers"], out["activeUsers"], out["notes"], out["costUsd"] = enabled, active, notes, cost
 	out["cost"] = map[string]float64{"collect": cost - compactCost, "compact": compactCost, "meetings": meetCost}
@@ -211,6 +260,139 @@ func (s *CommStore) UsageHTTP(w http.ResponseWriter, r *http.Request) error {
 	out["items"] = items
 	writeJSON(w, out)
 	return nil
+}
+
+func (s *CommStore) usageRows(ctx context.Context, tx pgx.Tx, first, next time.Time, limit float64, brokenOnly bool) ([]usageRow, error) {
+	rows, err := tx.Query(ctx, `SELECT cs.user_id, cs.notes_count, COALESCE(cu.runs,0), COALESCE(cu.cost_usd,0)::float8,
+			COALESCE(cu.compact_cost_usd,0)::float8, cc.last_at, COALESCE(cc.failed_nights,0)>=3,
+			lc.at, lc.outcome
+		FROM comm_settings cs
+		LEFT JOIN comm_usage cu ON cu.user_id=cs.user_id AND cu.month=$1
+		LEFT JOIN comm_compact_state cc ON cc.user_id=cs.user_id
+		LEFT JOIN LATERAL (SELECT tr.started_at AS at, `+usageOutcomeSQL+` AS outcome
+			FROM memory_task_runs tr JOIN memory_tasks t ON t.user_id=tr.user_id AND t.kind='collect'
+			WHERE t.user_id=cs.user_id AND tr.status<>'running' ORDER BY tr.started_at DESC LIMIT 1) lc ON true
+		WHERE (cs.notes_count>0 OR cu.runs>0 OR cc.user_id IS NOT NULL) AND (NOT $2 OR COALESCE(cc.failed_nights,0)>=3)
+		ORDER BY 4 DESC, 2 DESC, cs.user_id LIMIT 500`, first, brokenOnly)
+	if err != nil {
+		return nil, err
+	}
+	items := []usageRow{}
+	by := map[uuid.UUID]int{}
+	for rows.Next() {
+		var x usageRow
+		var at *time.Time
+		var outcome *string
+		if err := rows.Scan(&x.UserID, &x.Notes, &x.Runs, &x.CostUSD, &x.CostCompact, &x.LastCompactAt, &x.CompactBroken, &at, &outcome); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		x.CostCollect = x.CostUSD - x.CostCompact
+		if limit > 0 {
+			x.LimitUsedPct = int(x.CostUSD / limit * 100)
+		}
+		if at != nil && outcome != nil {
+			x.LastCollect = &usageLastCollect{At: *at, Outcome: *outcome}
+		}
+		by[x.UserID] = len(items)
+		items = append(items, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return items, nil
+	}
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, x := range items {
+		ids = append(ids, x.UserID)
+	}
+	rows, err = tx.Query(ctx, `SELECT l.user_id, l.level, l.records FROM comm_level_days l
+		WHERE l.user_id = ANY($3) AND l.day = (SELECT max(day) FROM comm_level_days m WHERE m.user_id = l.user_id AND m.day>=$1 AND m.day<$2)`,
+		first, next, ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var uid uuid.UUID
+		var level string
+		var n int
+		if err := rows.Scan(&uid, &level, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		x := &items[by[uid]]
+		if level == "commitments_open" {
+			x.OpenCommitments = n
+		} else {
+			x.Levels.add(level, n)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	mrows, err := tx.Query(ctx, `SELECT user_id, count(*) FILTER (WHERE status='ready'),
+			COALESCE(sum(duration_seconds) FILTER (WHERE status='ready'),0)/60
+		FROM comm_meetings WHERE user_id = ANY($1) AND meeting_at>=$2 AND meeting_at<$3 GROUP BY user_id`, ids, first, next)
+	if err != nil {
+		return nil, err
+	}
+	for mrows.Next() {
+		var uid uuid.UUID
+		var n, minutes int
+		if err := mrows.Scan(&uid, &n, &minutes); err != nil {
+			mrows.Close()
+			return nil, err
+		}
+		if i, ok := by[uid]; ok {
+			items[i].Meetings, items[i].MeetingMinutes = n, minutes
+		}
+	}
+	mrows.Close()
+	return items, mrows.Err()
+}
+
+// coreUserEmails resolves the addresses of users from the core for the table
+// of usage (the plugin database has no users table).
+func (s *CommStore) coreUserEmails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	if s.CoreURL == "" || s.Secret == "" {
+		return out, badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core API is not configured")
+	}
+	body, _ := json.Marshal(map[string]any{"userIds": ids})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/users/emails", bytes.NewReader(body))
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return out, badCode(http.StatusBadGateway, "core_api_unavailable", "core API: "+err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 400 {
+		return out, badCode(http.StatusBadGateway, "core_api_error", fmt.Sprintf("core API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	var answer struct {
+		Emails map[string]string `json:"emails"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return out, badCode(http.StatusBadGateway, "core_api_error", "core API returned invalid JSON")
+	}
+	for rawID, email := range answer.Emails {
+		if id, err := uuid.Parse(rawID); err == nil {
+			out[id] = email
+		}
+	}
+	return out, nil
 }
 
 // UsageDailyHTTP serves GET /comm/usage/daily: one row per day of the month.
@@ -296,7 +478,28 @@ func (s *CommStore) UsageDailyHTTP(w http.ResponseWriter, r *http.Request) error
 			}
 		}
 		rows.Close()
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		mrows, err := tx.Query(r.Context(), `SELECT (meeting_at AT TIME ZONE 'UTC')::date, count(*) FILTER (WHERE status='ready'),
+				COALESCE(sum(duration_seconds) FILTER (WHERE status='ready'),0)/60
+			FROM comm_meetings WHERE meeting_at>=$1 AND meeting_at<$2 AND ($3::uuid IS NULL OR user_id=$3) GROUP BY 1`, first, next, user)
+		if err != nil {
+			return err
+		}
+		for mrows.Next() {
+			var d time.Time
+			var n, minutes int
+			if err := mrows.Scan(&d, &n, &minutes); err != nil {
+				mrows.Close()
+				return err
+			}
+			if i, ok := index[d.Format(time.DateOnly)]; ok {
+				days[i]["meetings"] = map[string]int{"records": n, "minutes": minutes}
+			}
+		}
+		mrows.Close()
+		return mrows.Err()
 	})
 	if err != nil {
 		return err
