@@ -40,7 +40,11 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return bad(http.StatusBadGateway, "collection: "+err.Error())
 		}
-		writeJSON(w, map[string]any{"result": "ok", "batches": batches, "threads": threads})
+		notes, commitments, err := s.comm.processQueuedCollection(r.Context(), *in.UserID, 10)
+		if err != nil {
+			return bad(http.StatusBadGateway, "collection processing: "+err.Error())
+		}
+		writeJSON(w, map[string]any{"result": "ok", "batches": batches, "threads": threads, "notes": notes, "commitments": commitments})
 		return nil
 	case "memory.embed":
 		return s.runEmbedJob(w, r, in)

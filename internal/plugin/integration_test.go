@@ -407,7 +407,7 @@ func (f *fakeSourceAdapter) ReadIdentifiers(string, json.RawMessage, json.RawMes
 	return nil
 }
 func (f *fakeSourceAdapter) Changes(context.Context, collect.Caller, string, string, time.Time, time.Time, collect.Exclusions) (collect.ChangeSet, error) {
-	return collect.ChangeSet{Cursor: "cur2", Threads: []collect.Thread{{Key: "t1", DayKey: "2026-12-19", Messages: []collect.Msg{{ID: "m1"}}}}}, nil
+	return collect.ChangeSet{Cursor: "cur2", Threads: []collect.Thread{{Key: "t1", DayKey: "2026-12-19", Participants: []string{"alice@example.com"}, Messages: []collect.Msg{{ID: "m1"}}}}}, nil
 }
 
 var _ = os.Getenv
@@ -1210,5 +1210,62 @@ func TestMeetingProcessingTranscribesAndSummarizes(t *testing.T) {
 	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='topic'`, uid, *noteID).Scan(&topics)
 	if topics != 1 {
 		t.Fatalf("meeting topics: %d", topics)
+	}
+}
+
+func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
+	collect.Register(&fakeSourceAdapter{})
+	var sourceCalls, chatCalls int
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(r.URL.Path, "/sources/") && strings.HasSuffix(r.URL.Path, "/tools/read"):
+			sourceCalls++
+			_, _ = w.Write([]byte(`{"text":"From: alice@example.com\nWe agreed to send the report by 2026-12-31."}`))
+		case strings.HasSuffix(r.URL.Path, "/models/chat"):
+			chatCalls++
+			_, _ = w.Write([]byte(`{"text":"{\"title\":\"Thread one\",\"summary\":\"Discussed release and report\",\"topics\":[\"Alpha\"],\"commitments\":[{\"text\":\"Send the report\",\"direction\":\"mine\",\"due\":\"2026-12-31\",\"basisMessageId\":\"m1\"}]}","costUsd":0.01}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	if status, _ := env.request(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"model": map[string]any{"connectionId": "conn-1", "model": "chat-v1"},
+	}); status != http.StatusOK {
+		t.Fatalf("settings status %d", status)
+	}
+	itemID := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
+		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`)
+	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
+		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
+	})
+	if status != http.StatusOK || out["notes"].(float64) != 1 || out["commitments"].(float64) != 1 {
+		t.Fatalf("collect job: %d %+v", status, out)
+	}
+	if sourceCalls != 1 || chatCalls != 1 {
+		t.Fatalf("core calls: source=%d chat=%d", sourceCalls, chatCalls)
+	}
+	var noteID uuid.UUID
+	var title, summary string
+	if err := env.pool.QueryRow(context.Background(), `SELECT id, title, summary FROM comm_notes WHERE user_id=$1 AND thread_key='t1'`, uid).Scan(&noteID, &title, &summary); err != nil {
+		t.Fatalf("collected note: %v", err)
+	}
+	if title != "Thread one" || summary != "Discussed release and report" {
+		t.Fatalf("collected note: %q %q", title, summary)
+	}
+	var msgs, tags, cms int
+	var state, cursor, pending string
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_messages WHERE user_id=$1 AND note_id=$2`, uid, noteID).Scan(&msgs)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2`, uid, noteID).Scan(&tags)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM commitments WHERE user_id=$1 AND note_id=$2 AND origin='collected'`, uid, noteID).Scan(&cms)
+	_ = env.pool.QueryRow(context.Background(), `SELECT status FROM comm_batches WHERE user_id=$1`, uid).Scan(&state)
+	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(cursor,''), COALESCE(pending_cursor,'') FROM comm_cursors WHERE user_id=$1 AND source='fakesrc'`, uid).Scan(&cursor, &pending)
+	if msgs != 1 || tags < 1 || cms != 1 || state != "done" || cursor != "cur2" || pending != "" {
+		t.Fatalf("collected state: msgs=%d tags=%d cms=%d batch=%s cursor=%q pending=%q", msgs, tags, cms, state, cursor, pending)
 	}
 }
