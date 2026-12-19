@@ -77,6 +77,11 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 			settings jsonb NOT NULL DEFAULT '{}', next_run_at timestamptz, failures integer NOT NULL DEFAULT 0,
 			created_at timestamptz NOT NULL DEFAULT now(), kind text NOT NULL DEFAULT 'agent'
 		);
+		CREATE TABLE settings (
+			key text PRIMARY KEY,
+			value jsonb NOT NULL,
+			updated_at timestamptz NOT NULL DEFAULT now()
+		);
 		CREATE TABLE task_runs (
 			id uuid PRIMARY KEY, task_id uuid NOT NULL, scheduled_for timestamptz, status text NOT NULL,
 			summary text, error_class text, error_text text, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz
@@ -89,6 +94,9 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 		INSERT INTO scheduled_tasks (id, user_id, title, instruction, schedule_kind, cron, timezone, channel, status, pause_kind, pause_reason, settings, next_run_at, kind)
 		VALUES ('44444444-4444-4444-4444-444444444444','22222222-2222-2222-2222-222222222222','Communications collection','','cron','0 * * * *','UTC','web','active',NULL,NULL,'{"interval":"4h"}','2026-01-04T00:00:00Z','memory_collect'),
 		       ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222','Daily digest','','cron','0 9 * * *','UTC','web','paused','migration','memory plugin migration','{"time":"09:00"}','2026-01-04T09:00:00Z','memory_digest_day');
+		INSERT INTO settings (key, value)
+		VALUES ('comm', '{"enabled":true,"retentionMonths":6,"monthlyLimitUsd":10,"thinkingOff":"chat-template","model":{"connectionId":"5093b5c6-945b-4502-9f68-ecc03ad564ea","model":"deepseek-v4-flash"}}'),
+		       ('memory_collect', '{"defaultInterval":"4h","availableIntervals":["1h","4h","1d"]}');
 		INSERT INTO task_runs (id, task_id, scheduled_for, status, summary, started_at, finished_at)
 		VALUES ('55555555-5555-5555-5555-555555555555','44444444-4444-4444-4444-444444444444','2026-01-03T00:00:00Z','succeeded','ok','2026-01-03T00:00:00Z','2026-01-03T00:01:00Z');
 	`)
@@ -144,6 +152,13 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 	}
 	if kind != "collect" || !enabled || status != "active" || title != "Communications collection" || interval != "4h" || !nextAt || lastStatus != "succeeded" {
 		t.Fatalf("migrated memory task: kind=%q enabled=%v status=%q title=%q interval=%q next=%v last=%q", kind, enabled, status, title, interval, nextAt, lastStatus)
+	}
+	var commSettings, intervals string
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM plugin_settings WHERE key='comm'`).Scan(&commSettings); err != nil || !strings.Contains(commSettings, `"thinkingOff": true`) || !strings.Contains(commSettings, `"retentionMonths": 6`) {
+		t.Fatalf("migrated comm settings: %q %v", commSettings, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM plugin_settings WHERE key='memory_collect'`).Scan(&intervals); err != nil || !strings.Contains(intervals, `"defaultInterval": "4h"`) {
+		t.Fatalf("migrated collect intervals: %q %v", intervals, err)
 	}
 	var taskRuns int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM memory_task_runs`).Scan(&taskRuns); err != nil || taskRuns != 1 {
