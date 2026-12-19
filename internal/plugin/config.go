@@ -6,4 +6,5 @@ type Config struct {
 	Addr        string
 	Version     string
 	CoreURL     string
+	JWKSURL     string
 }

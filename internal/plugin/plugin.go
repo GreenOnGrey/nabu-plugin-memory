@@ -25,7 +25,7 @@ func LoadConfig() Config {
 		addr = ":8080"
 	}
 	return Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: addr, Version: os.Getenv("PLUGIN_VERSION"),
-		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/")}
+		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/"), JWKSURL: os.Getenv("NABU_JWKS_URL")}
 }
 
 // Manifest is served at GET /plugin/manifest (FTR.NAB.PLG-0001 tech §3).
@@ -83,19 +83,27 @@ func Run(ctx context.Context, cfg Config) error {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("postgres: %w", err)
 	}
+	store := &MemoryStore{Pool: pool}
 	r := chi.NewRouter()
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	r.Get("/plugin/manifest", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, cfg.Manifest()) })
-	r.Post("/mcp", handleMCP)
-	r.Post("/internal/v1/events", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"ok": true})
-	})
-	r.Post("/internal/v1/jobs/{kind}", func(w http.ResponseWriter, r *http.Request) {
-		logs(r.Context()).Info("plugin job", "kind", chi.URLParam(r, "kind"))
-		writeJSON(w, map[string]any{"result": "ok"})
+	r.Group(func(r chi.Router) {
+		r.Use(authenticate(cfg))
+		r.Post("/mcp", func(w http.ResponseWriter, r *http.Request) { handleMCP(w, r, store) })
+		r.Get("/memories", handle(store.ListHTTP))
+		r.Post("/memories", handle(store.AddHTTP))
+		r.Patch("/memories/{id}", handle(store.UpdateHTTP))
+		r.Delete("/memories/{id}", handle(store.DeleteHTTP))
+		r.Delete("/memories", handle(store.ClearHTTP))
+		r.Post("/internal/v1/events", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, map[string]any{"ok": true})
+		})
+		r.Post("/internal/v1/jobs/{kind}", func(w http.ResponseWriter, r *http.Request) {
+			logs(r.Context()).Info("plugin job", "kind", chi.URLParam(r, "kind"))
+			writeJSON(w, map[string]any{"result": "ok"})
+		})
 	})
 	r.Get("/state", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]any{"available": true}) })
-	r.Route("/migrating", func(r chi.Router) {})
 	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -118,25 +126,72 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// handleMCP serves an empty tool list until the memory domain is moved from nabu-core.
-func handleMCP(w http.ResponseWriter, r *http.Request) {
+func authenticate(cfg Config) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, err := verifyToken(r.Context(), cfg, bearer(r))
+			if err != nil {
+				http.Error(w, `{"error":{"code":"unauthorized","message":"invalid plugin token"}}`, http.StatusUnauthorized)
+				return
+			}
+			ctx := context.WithValue(r.Context(), claimsKey{}, claims)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+type claimsKey struct{}
+
+func claimsFrom(ctx context.Context) *CoreClaims {
+	c, _ := ctx.Value(claimsKey{}).(*CoreClaims)
+	return c
+}
+
+func handle(fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := fn(w, r); err != nil {
+			status := http.StatusBadRequest
+			if e, ok := err.(interface{ StatusCode() int }); ok {
+				status = e.StatusCode()
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "invalid_request", "message": err.Error()}})
+		}
+	}
+}
+
+// handleMCP serves the memory_save, memory_search and memory_delete tools.
+func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore) {
 	var req struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
 		Method  string          `json:"method"`
+		Params  json.RawMessage `json:"params"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error"}})
 		return
 	}
+	uid := userID(claimsFrom(r.Context()))
 	result := any(nil)
 	switch req.Method {
 	case "initialize":
 		result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{"listChanged": false}}, "serverInfo": map[string]any{"name": "nabu-plugin-memory", "version": "1.0.0"}}
 	case "tools/list":
-		result = map[string]any{"tools": []any{}}
+		result = map[string]any{"tools": []map[string]any{
+			{"name": "memory_save", "description": "Save a durable fact or preference of the user to long-term memory.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}, "pinned": map[string]any{"type": "boolean"}}, "required": []string{"text"}}},
+			{"name": "memory_search", "description": "Search the user's long-term memory by words.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}}},
+			{"name": "memory_delete", "description": "Delete a record of the user's memory by id.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}, "required": []string{"id"}}},
+		}}
 	case "tools/call":
-		result = map[string]any{"content": []map[string]string{{"type": "text", "text": "tool is not implemented yet"}}, "isError": true}
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		text, isErr := store.MCPCall(r.Context(), uid, p.Name, p.Arguments)
+		result = map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": isErr}
 	default:
 		writeJSON(w, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
 		return
