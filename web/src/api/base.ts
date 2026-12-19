@@ -1,3 +1,17 @@
+// The API address. On one origin (docker compose: nginx proxies the API) it is
+// empty and paths are relative. When the site and the API are on different
+// domains (nabu.<domain> and nabu-api.<domain>), the address comes from
+// /config.json of the host.
+let apiBase = "";
+
+export function setApiBase(url: string | undefined | null) {
+  apiBase = (url ?? "").replace(/\/+$/, "");
+}
+
+export function getApiBase(): string {
+  return apiBase;
+}
+
 // The plugin talks to nabu-core through the plugin gateway: memory routes of
 // the old core API are rewritten to /api/v1/plugins/memory/* (FTR.NAB.MEM-0004
 // R2). Core routes used by the screen (model connections, conversations) stay
@@ -24,8 +38,19 @@ export function gatewayPath(path: string): string {
   return path;
 }
 
+/** The full URL of an API path: apiBase + the plugin gateway path. */
 export function apiUrl(path: string): string {
-  return gatewayPath(path);
+  return apiBase + gatewayPath(path);
 }
 
-export async function loadRuntimeConfig(): Promise<void> {}
+/** Loads /config.json of the site; its absence (dev server, compose) is not an error. */
+export async function loadRuntimeConfig(fetchImpl: typeof fetch = fetch): Promise<void> {
+  try {
+    const res = await fetchImpl("/config.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const cfg = (await res.json()) as { apiBaseUrl?: string };
+    setApiBase(cfg.apiBaseUrl);
+  } catch {
+    // No file or not JSON: the API is on the same origin.
+  }
+}

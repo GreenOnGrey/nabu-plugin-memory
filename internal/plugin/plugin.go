@@ -124,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/settings/memory-collect", handle(s.store.GetIntervalsHTTP))
 		r.Put("/settings/memory-collect", handle(s.store.PutIntervalsHTTP))
 		r.Get("/comm/sources", handle(s.comm.AdminSourcesHTTP))
+		r.Get("/comm/sources/{itemId}/muted-groups", handle(s.comm.MutedGroupsHTTP))
 		r.Patch("/comm/sources/{id}", handle(s.comm.PatchAdminSourceHTTP))
 		r.Get("/comm/usage", handle(s.comm.UsageHTTP))
 		r.Get("/comm/usage/daily", handle(s.comm.UsageDailyHTTP))
