@@ -30,12 +30,14 @@ const (
 	vkTeamsSource = "vkteams"
 	vkMailSource  = "vkmail"
 
-	vkListChats   = "messenger-list-chats"
-	vkListMsgs    = "messenger-list-messages"
-	vkCurrentUser = "messenger-get-current-user"
-	vkMailFolders = "mail-list-folders"
-	vkMailSearch  = "mail-search"
-	vkMailThread  = "mail-read-thread"
+	vkListChats      = "messenger-list-chats"
+	vkListMsgs       = "messenger-list-messages"
+	vkCurrentUser    = "messenger-get-current-user"
+	vkChatInfo       = "messenger-get-chat-info"
+	vkSearchEntities = "messenger-search-entities"
+	vkMailFolders    = "mail-list-folders"
+	vkMailSearch     = "mail-search"
+	vkMailThread     = "mail-read-thread"
 
 	vkChatsPage   = 100
 	vkMsgsPage    = 200
@@ -43,6 +45,9 @@ const (
 	vkMailPages   = 40
 	vkChatRetries = 1 // a restart of the listing when the cursor of a page is refused; the Caller retries every call itself
 	vkMailWeb     = "https://e.mail.ru"
+	// VK WorkSpace limits calls per user (100 per 5 minutes): a run resolves
+	// at most this many groups/people by name and leaves the rest unnamed.
+	vkNameLookups = 20
 )
 
 // vkMoscow is the zone of the dates of mail-search.
@@ -172,7 +177,7 @@ func vkSourceTools(source string) []string {
 	if source == vkMailSource {
 		return []string{vkMailFolders, vkMailSearch, vkMailThread}
 	}
-	return []string{vkListChats, vkListMsgs, vkCurrentUser}
+	return []string{vkListChats, vkListMsgs, vkCurrentUser, vkChatInfo, vkSearchEntities}
 }
 
 // CheckSourceTools checks the tools of one source.
@@ -220,6 +225,65 @@ type vkMessage struct {
 	URL      string   `json:"url"`
 	ThreadID string   `json:"thread_id"`
 	sent     time.Time
+}
+
+type vkEntityPeople struct {
+	People []struct {
+		SN   string `json:"sn"`
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	} `json:"people"`
+}
+
+type vkChatInfoAnswer struct {
+	Members []struct {
+		SN       string `json:"sn"`
+		Friendly string `json:"friendly"`
+	} `json:"members"`
+}
+
+// findVKPersonName resolves a person's explicit display name by email through
+// the VK Teams directory search. An error does not stop collection: the name
+// is simply left unknown.
+func findVKPersonName(ctx context.Context, call Caller, email string) (string, bool) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return "", false
+	}
+	raw, err := call(ctx, vkSearchEntities, map[string]any{"keyword": email, "without_blocked": true, "without_bots": true})
+	if err != nil {
+		return "", false
+	}
+	var res vkEntityPeople
+	if json.Unmarshal(raw, &res) != nil {
+		return "", false
+	}
+	for _, p := range res.People {
+		if strings.EqualFold(strings.TrimSpace(p.SN), email) && strings.TrimSpace(p.Name) != "" {
+			return strings.TrimSpace(p.Name), true
+		}
+	}
+	return "", false
+}
+
+func chatMemberNames(ctx context.Context, call Caller, chatSN string) map[string]string {
+	out := map[string]string{}
+	raw, err := call(ctx, vkChatInfo, map[string]any{"chat_sn": chatSN, "member_limit": 150})
+	if err != nil {
+		return out
+	}
+	var res vkChatInfoAnswer
+	if json.Unmarshal(raw, &res) != nil {
+		return out
+	}
+	for _, m := range res.Members {
+		email := strings.ToLower(strings.TrimSpace(m.SN))
+		name := strings.TrimSpace(m.Friendly)
+		if email != "" && name != "" {
+			out[email] = name
+		}
+	}
+	return out
 }
 
 // vkHuman: people come as an e-mail address, bots as a number (R7, tech decision 4).
@@ -384,6 +448,8 @@ func (v *VKWorkSpace) teamsChanges(ctx context.Context, call Caller, cursor stri
 	if limit <= 0 {
 		limit = 1000
 	}
+	resolvedNames := map[string]string{}
+	nameLookups := 0
 	for _, c := range chats {
 		sn := strings.ToLower(c.ChatSN)
 		switch {
@@ -481,6 +547,39 @@ func (v *VKWorkSpace) teamsChanges(ctx context.Context, call Caller, cursor stri
 				firstOf[d] = m.TeamsID
 			}
 		}
+		var chatNames map[string]string
+		chatInfoLoaded := false
+		dayNames := func(participants []string) map[string]string {
+			if c.Type == "group" && !chatInfoLoaded && nameLookups < vkNameLookups {
+				chatInfoLoaded = true
+				nameLookups++
+				chatNames = chatMemberNames(ctx, call, c.ChatSN)
+				for email, name := range chatNames {
+					if resolvedNames[email] == "" {
+						resolvedNames[email] = name
+					}
+				}
+			}
+			names := map[string]string{}
+			for _, email := range participants {
+				if name := resolvedNames[email]; name != "" {
+					names[email] = name
+					continue
+				}
+				if nameLookups >= vkNameLookups {
+					continue
+				}
+				nameLookups++
+				if name, ok := findVKPersonName(ctx, call, email); ok {
+					resolvedNames[email] = name
+					names[email] = name
+				}
+			}
+			if len(names) == 0 {
+				return nil
+			}
+			return names
+		}
 		for i, d := range order {
 			t := days[d]
 			if len(t.Messages) == 0 || (c.Type == "group" && !qualifies[d]) {
@@ -499,6 +598,7 @@ func (v *VKWorkSpace) teamsChanges(ctx context.Context, call Caller, cursor stri
 				t.Participants = append(t.Participants, a)
 			}
 			sort.Strings(t.Participants)
+			t.Names = dayNames(t.Participants)
 			sort.Slice(t.Messages, func(a, b int) bool { return t.Messages[a].SentAt.Before(*t.Messages[b].SentAt) })
 			out.Threads = append(out.Threads, *t)
 		}
