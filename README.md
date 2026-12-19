@@ -10,7 +10,7 @@ Implemented in this repository:
 - semantic note search by vectors from the core model gateway (falls back to words when embeddings are not configured);
 - collector MCP tools in service scope (`comm_topic_find`, `comm_note_save`, `commitment_save`, `commitment_close`);
 - communications notes, commitments, people, topics, graph, consent, memory tasks and settings;
-- meetings list/card/cancel/retry and confirmed meeting commitments (audio upload awaits the plugin space gateway);
+- meetings upload with stored audio, list/card/audio playback/cancel/retry and confirmed meeting commitments (transcribed and summarized through core ASR/model gateway);
 - communication usage statistics, plugin settings and collection intervals;
 - scheduled job entry for `memory.collect` (calls core service agent `memory-collector` through `agent-runs`);
 - user lifecycle events (`user.archived`, `user.restored`, `user.purged`) with data preservation on archive;
