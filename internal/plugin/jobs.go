@@ -36,7 +36,16 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 		if in.UserID == nil || *in.UserID == uuid.Nil {
 			return bad(http.StatusUnprocessableEntity, "userId is required for memory.collect")
 		}
-		return s.runCollectJob(w, r, in)
+		batches, threads, err := s.comm.tickCollection(r.Context(), *in.UserID)
+		if err != nil {
+			return bad(http.StatusBadGateway, "collection: "+err.Error())
+		}
+		notes, commitments, err := s.comm.processQueuedCollection(r.Context(), *in.UserID, 10)
+		if err != nil {
+			return bad(http.StatusBadGateway, "collection processing: "+err.Error())
+		}
+		writeJSON(w, map[string]any{"result": "ok", "batches": batches, "threads": threads, "notes": notes, "commitments": commitments})
+		return nil
 	case "memory.embed":
 		return s.runEmbedJob(w, r, in)
 	case "memory.digest":
