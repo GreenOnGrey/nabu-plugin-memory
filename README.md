@@ -20,6 +20,9 @@ Implemented in this repository:
 - `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - `memory.digest` job that builds daily/weekly commitment digests and delivers them to the user main chat through the core message API;
 - `memory.compact` job that compacts closed day notes into week notes through the core chat gateway, preserving messages, commitments, people and topics;
+- `memory.cleanup` job that applies the note retention to active users (archived users keep data until `user.purged`);
+- instance scheduling of `memory.compact`, `memory.embed` and `memory.cleanup` jobs in the core plugin scheduler;
+- ICU collation `nabu_ci` for case- and `ё`-insensitive search and person keys, secret masking of collected texts and explicit source display names (VK WorkMail correspondents);
 - React Module Federation remote served under `/plugins/memory/ui/`.
 
 Checks: `go test ./...` (integration tests use `TEST_DATABASE_URL` with pgvector), and `cd web && npm ci && npm run lint && npm test && npm run build`.

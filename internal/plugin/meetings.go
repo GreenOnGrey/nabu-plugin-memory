@@ -317,7 +317,7 @@ func (s *CommStore) ConfirmMeetingCommitmentsHTTP(w http.ResponseWriter, r *http
 			return badCode(http.StatusConflict, "meeting_not_ready", "the meeting has no note yet")
 		}
 		for _, it := range in.Items {
-			text := clipRunes(strings.TrimSpace(it.Text), 2000)
+			text := clipRunes(masked(strings.TrimSpace(it.Text)), 2000)
 			if text == "" {
 				return badCode(http.StatusUnprocessableEntity, "invalid_commitment", "the text is required")
 			}

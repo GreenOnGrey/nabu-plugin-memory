@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,20 @@ type Tab = (typeof TABS)[number];
  * opens the right set. */
 export function MemoryPage() {
   const { t } = useTranslation();
+  // The plugin page is the only scroller: hide the outer window scrollbar while
+  // the memory section is open (FTR.NAB.MEM-0004 R7).
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtml = html.style.overflow;
+    const prevBody = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = prevHtml;
+      body.style.overflow = prevBody;
+    };
+  }, []);
   const [sp, setSp] = useSearchParams();
   const state = useQuery({ queryKey: keys.commState, queryFn: () => api.get<CommState>("/api/v1/comm/state") });
   const allowed = state.data?.allowed ?? false;
@@ -47,7 +61,7 @@ export function MemoryPage() {
     period: (["7", "30", "90", "all"].includes(sp.get("period") ?? "") ? sp.get("period") : "30") as CommFilter["period"],
   };
   const openTag = (tag: CommTag) => patch({ tab: "comm", view: "table", note: null, [tag.kind === "person" ? "person" : "topic"]: tag.id });
-  if (!available) return <div className="page plugin-memory-page" style={{ scrollbarWidth: "none" }}><h1>{t("memory.title")}</h1><p className="lead">{t("memory.lead")}</p><FactsTab /></div>;
+  if (!available) return <div className="page plugin-memory-page"><h1>{t("memory.title")}</h1><p className="lead">{t("memory.lead")}</p><FactsTab /></div>;
   const s = state.data!;
   const invite = (
     <Empty icon="brain" title={t("comm.invite.title")}>{t("comm.invite.text")}
@@ -55,7 +69,7 @@ export function MemoryPage() {
     </Empty>
   );
   return (
-    <div className="page wide plugin-memory-page" style={{ scrollbarWidth: "none" }}>
+    <div className="page wide plugin-memory-page">
       <h1>{t("memory.title")}</h1>
       <p className="lead">{t("comm.lead")}</p>
       <div className="mtabs" role="tablist">

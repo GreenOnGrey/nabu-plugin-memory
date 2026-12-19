@@ -534,6 +534,7 @@ type vkFolder struct {
 
 type vkAddr struct {
 	Email string `json:"email"`
+	Name  string `json:"name"`
 }
 
 type vkLetter struct {
@@ -621,8 +622,22 @@ func (v *VKWorkSpace) mailChanges(ctx context.Context, call Caller, cursor strin
 	}
 	threads := map[string]*Thread{}
 	people := map[string]map[string]bool{}
+	names := map[string]map[string]string{}
 	seen := map[string]bool{}
 	var order []string
+	addName := func(threadID string, a vkAddr) {
+		email := strings.ToLower(strings.TrimSpace(a.Email))
+		name := strings.TrimSpace(a.Name)
+		if email == "" || name == "" {
+			return
+		}
+		if names[threadID] == nil {
+			names[threadID] = map[string]string{}
+		}
+		if names[threadID][email] == "" {
+			names[threadID][email] = name
+		}
+	}
 	for _, folder := range folders {
 		for page := 0; page < vkMailPages; page++ {
 			raw, err := call(ctx, vkMailSearch, map[string]any{"folder": folder, "date_from": from.In(vkMoscow).Format("2006-01-02"),
@@ -665,9 +680,11 @@ func (v *VKWorkSpace) mailChanges(ctx context.Context, call Caller, cursor strin
 				sent := time.Unix(l.Date, 0).UTC()
 				// the letter opens in the folder it was found in: a reply of a thread lies in Sent (R12)
 				t.Messages = append(t.Messages, Msg{ID: l.ID, Author: sender, SentAt: &sent, URL: fmt.Sprintf("%s/%s/0:%s:%s/", vkMailWeb, folder, l.ID, folder)})
-				for _, a := range append([]vkAddr{{Email: sender}}, rcpts...) {
-					if e := strings.ToLower(a.Email); e != "" && !automatic(e) {
+				allAddrs := append(append([]vkAddr{}, l.Correspondent.From...), rcpts...)
+				for _, a := range allAddrs {
+					if e := strings.ToLower(strings.TrimSpace(a.Email)); e != "" && !automatic(e) {
 						people[l.ThreadID][e] = true
+						addName(l.ThreadID, a)
 					}
 				}
 			}
@@ -680,6 +697,9 @@ func (v *VKWorkSpace) mailChanges(ctx context.Context, call Caller, cursor strin
 		t := threads[key]
 		for a := range people[key] {
 			t.Participants = append(t.Participants, a)
+		}
+		if len(names[key]) > 0 {
+			t.Names = names[key]
 		}
 		sort.Strings(t.Participants)
 		sort.Slice(t.Messages, func(a, b int) bool { return t.Messages[a].SentAt.Before(*t.Messages[b].SentAt) })

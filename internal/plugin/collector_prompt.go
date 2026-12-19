@@ -14,7 +14,7 @@ The note:
 - summary: what was discussed, what was decided, what stays open. A few short lines, in the language of the conversation. When the batch gives a previous note, write the summary of the whole thread, not only of the news.
 - previous: when the batch gives the previous record of a chat, it is what was discussed before (yesterday, last week). It is context: do not retell it. When a topic goes on, say so in the summary ("continuation of the discussion of the estimate from 12 November"). A commitment in its openCommitments is not saved again: close it with commitment_close when a new message shows it is done.
 - note with a level week or month: the messages are late ones of a period already compacted; write only what they add.
-- people: the participants other than the user, with their names when the messages give them.
+- people: the participants other than the user, with their names when the messages give them. Never derive or guess a name from an email address: use the explicit names map of the prompt or a name written in the message text; otherwise leave the name empty.
 - topics: zero to five, in three steps.
   1) Name the key subjects of the thread yourself from its text: the project, product, client or matter it is about, two or three words each.
   2) Call comm_topic_find with these names. For each it returns the user's topics that match, from all of them, and a suggestion.

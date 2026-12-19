@@ -15,6 +15,7 @@ jobKinds:
   - { kind: memory.digest, timeoutSec: 600, maxAttempts: 3 }
   - { kind: memory.compact, timeoutSec: 1800, maxAttempts: 2 }
   - { kind: memory.embed, timeoutSec: 600, maxAttempts: 2 }
+  - { kind: memory.cleanup, timeoutSec: 600, maxAttempts: 2 }
 serviceAgents: [memory-collector]
 lifecycle: { userData: true }
 capabilities: [models, mcp, space]

@@ -54,8 +54,8 @@ func parseCompactAnswer(text string) (*compactAnswer, error) {
 	if err := json.Unmarshal([]byte(s[start:end+1]), &a); err != nil {
 		return nil, err
 	}
-	a.Title = strings.TrimSpace(a.Title)
-	a.Summary = strings.TrimSpace(a.Summary)
+	a.Title = clipRunes(masked(strings.TrimSpace(a.Title)), 300)
+	a.Summary = masked(strings.TrimSpace(a.Summary))
 	if a.Title == "" || a.Summary == "" {
 		return nil, fmt.Errorf("the compact answer has no title or summary")
 	}
@@ -197,7 +197,7 @@ func (s *Server) applyCompact(ctx context.Context, g compactGroup, a *compactAns
 		}
 		// Topics: keep existing topics of the old records and add the model's suggestions.
 		for _, name := range a.Topics {
-			name = strings.TrimSpace(name)
+			name = clipRunes(masked(strings.TrimSpace(name)), 80)
 			if name == "" {
 				continue
 			}

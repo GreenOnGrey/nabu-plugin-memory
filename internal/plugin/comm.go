@@ -277,15 +277,15 @@ func (s *CommStore) ListNotesHTTP(w http.ResponseWriter, r *http.Request) error 
 			if semantic && len(vec) > 0 {
 				args = append(args, embModel, vectorLiteral(vec), f.q)
 				mi, vi, qi := len(args)-2, len(args)-1, len(args)
-				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR lower(n.title) LIKE '%%' || lower($%d) || '%%'
-					OR lower(n.summary) LIKE '%%' || lower($%d) || '%%' OR EXISTS (SELECT 1 FROM comm_note_vectors v WHERE v.user_id=n.user_id
-					AND v.note_id=n.id AND v.model=$%d AND v.embedding IS NOT NULL))`, qi, qi, qi, mi)
+				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR `+foldE("n.title")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%'
+					OR `+foldE("n.summary")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%' OR EXISTS (SELECT 1 FROM comm_note_vectors v WHERE v.user_id=n.user_id
+					AND v.note_id=n.id AND v.model=$%d AND v.embedding IS NOT NULL))`, qi, mi)
 				order = fmt.Sprintf(` ORDER BY COALESCE((SELECT v.embedding <=> $%d::halfvec FROM comm_note_vectors v WHERE v.user_id=n.user_id AND v.note_id=n.id AND v.model=$%d), 2), n.last_at DESC, n.id DESC`, vi, mi)
 			} else {
 				args = append(args, f.q)
 				qi := len(args)
-				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR lower(n.title) LIKE '%%' || lower($%d) || '%%'
-					OR lower(n.summary) LIKE '%%' || lower($%d) || '%%')`, qi, qi, qi)
+				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR `+foldE("n.title")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%'
+					OR `+foldE("n.summary")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%')`, qi)
 			}
 		}
 		args = append(args, limit)
