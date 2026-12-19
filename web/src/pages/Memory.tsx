@@ -47,7 +47,7 @@ export function MemoryPage() {
     period: (["7", "30", "90", "all"].includes(sp.get("period") ?? "") ? sp.get("period") : "30") as CommFilter["period"],
   };
   const openTag = (tag: CommTag) => patch({ tab: "comm", view: "table", note: null, [tag.kind === "person" ? "person" : "topic"]: tag.id });
-  if (!available) return <div className="page"><h1>{t("memory.title")}</h1><p className="lead">{t("memory.lead")}</p><FactsTab /></div>;
+  if (!available) return <div className="page plugin-memory-page" style={{ scrollbarWidth: "none" }}><h1>{t("memory.title")}</h1><p className="lead">{t("memory.lead")}</p><FactsTab /></div>;
   const s = state.data!;
   const invite = (
     <Empty icon="brain" title={t("comm.invite.title")}>{t("comm.invite.text")}
@@ -55,7 +55,7 @@ export function MemoryPage() {
     </Empty>
   );
   return (
-    <div className="page wide">
+    <div className="page wide plugin-memory-page" style={{ scrollbarWidth: "none" }}>
       <h1>{t("memory.title")}</h1>
       <p className="lead">{t("comm.lead")}</p>
       <div className="mtabs" role="tablist">
