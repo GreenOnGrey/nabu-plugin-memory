@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1267,5 +1268,39 @@ func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
 	_ = env.pool.QueryRow(context.Background(), `SELECT COALESCE(cursor,''), COALESCE(pending_cursor,'') FROM comm_cursors WHERE user_id=$1 AND source='fakesrc'`, uid).Scan(&cursor, &pending)
 	if msgs != 1 || tags < 1 || cms != 1 || state != "done" || cursor != "cur2" || pending != "" {
 		t.Fatalf("collected state: msgs=%d tags=%d cms=%d batch=%s cursor=%q pending=%q", msgs, tags, cms, state, cursor, pending)
+	}
+}
+
+func TestReconcileTaskJobsAfterMigration(t *testing.T) {
+	var mu sync.Mutex
+	var calls []map[string]any
+	jobID := uuid.New()
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		calls = append(calls, body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"` + jobID.String() + `"}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES
+		($1,'collect',true,'active','{"interval":"1h"}'),
+		($1,'digest_week',true,'paused','{"weekday":1,"time":"09:00"}')`, uid)
+	NewServer(env.cfg, env.pool).reconcileTaskJobs(context.Background())
+	if len(calls) != 1 || calls[0]["kind"] != "memory.collect" || calls[0]["userId"] != uid.String() {
+		t.Fatalf("reconcile calls: %+v", calls)
+	}
+	var jobIDGot *uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT job_id FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).Scan(&jobIDGot); err != nil || jobIDGot == nil || *jobIDGot != jobID {
+		t.Fatalf("reconciled job id: %v %v", jobIDGot, err)
+	}
+	var pausedJob *uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT job_id FROM memory_tasks WHERE user_id=$1 AND kind='digest_week'`, uid).Scan(&pausedJob); err != nil || pausedJob != nil {
+		t.Fatalf("paused task must not get a job: %v %v", pausedJob, err)
 	}
 }

@@ -227,6 +227,13 @@ func copyMemoryTasks(ctx context.Context, src, dst *pgx.Conn) error {
 		if status == "active" || status == "paused" {
 			targetStatus = status
 		}
+		// Cutover pauses the old core tasks with pause_kind=migration before the copy.
+		// The plugin takes them over and runs them again; other pauses stay paused.
+		if targetStatus == "paused" && pauseKind != nil && *pauseKind == "migration" {
+			targetStatus = "active"
+			pauseKind = nil
+			pauseReason = nil
+		}
 		if _, err := dst.Exec(ctx, `INSERT INTO memory_tasks (user_id, kind, enabled, settings, task_id, title, instruction,
 			schedule_kind, run_at, cron, timezone, channel, status, pause_kind, pause_reason, next_run_at, failures, last_run, created_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19)
