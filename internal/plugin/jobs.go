@@ -39,7 +39,9 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 		return s.runCollectJob(w, r, in)
 	case "memory.embed":
 		return s.runEmbedJob(w, r, in)
-	case "memory.digest", "memory.compact":
+	case "memory.digest":
+		return s.runDigestJob(w, r, in)
+	case "memory.compact":
 		return bad(http.StatusNotImplemented, "job kind "+kind+" is not moved yet")
 	default:
 		return bad(http.StatusNotFound, "unknown job kind")

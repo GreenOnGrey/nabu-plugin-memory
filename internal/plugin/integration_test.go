@@ -891,3 +891,64 @@ func TestSemanticSearchUsesCoreEmbeddings(t *testing.T) {
 		t.Fatalf("mcp semantic ranking: %q", text)
 	}
 }
+
+func TestDigestJobDeliversToCoreMessages(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotBody map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	noteID := insertNote(t, env.pool, uid, "Project alpha", "alpha")
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, note_id, text, direction, due, origin) VALUES ($1,$2,'Overdue task','mine',$3,'collected')`,
+		uid, noteID, today.AddDate(0, 0, -1))
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, text, direction, due, origin) VALUES ($1,'Today task','mine',$2,'chat')`, uid, today)
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, text, direction, due, origin) VALUES ($1,'Owed to me','theirs',$2,'chat')`, uid, today)
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, text, direction, origin) VALUES ($1,'Undated task','mine','chat')`, uid)
+
+	job := func(kind string) (int, map[string]any) {
+		return env.json(http.MethodPost, "/internal/v1/jobs/memory.digest", tok, map[string]any{
+			"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.digest", "userId": uid, "payload": map[string]any{"kind": kind},
+		})
+	}
+	status, out := job("digest_day")
+	if status != http.StatusOK || out["result"] != "ok" || out["items"].(float64) != 3 || out["period"] != "day" {
+		t.Fatalf("daily digest: %d %+v", status, out)
+	}
+	if gotPath != "/internal/v1/plugins/memory/messages" || gotAuth != "Bearer secret" || gotBody["userId"] != uid.String() {
+		t.Fatalf("core delivery: path=%q auth=%q body=%+v", gotPath, gotAuth, gotBody)
+	}
+	if gotBody["title"] != "Daily digest" {
+		t.Fatalf("title: %+v", gotBody["title"])
+	}
+	text := gotBody["text"].(string)
+	if !strings.Contains(text, "Overdue task") || !strings.Contains(text, "Today task") || !strings.Contains(text, "Owed to me") || strings.Contains(text, "Undated task") {
+		t.Fatalf("daily digest text: %q", text)
+	}
+	card := gotBody["card"].(map[string]any)
+	if card["type"] != "digest" || card["period"] != "day" || len(card["items"].([]any)) != 3 {
+		t.Fatalf("digest card: %+v", card)
+	}
+
+	status, out = job("digest_week")
+	if status != http.StatusOK || out["items"].(float64) != 4 || out["period"] != "week" {
+		t.Fatalf("weekly digest: %d %+v", status, out)
+	}
+	text = gotBody["text"].(string)
+	if !strings.Contains(text, "Undated task") || gotBody["title"] != "Weekly digest" {
+		t.Fatalf("weekly digest: title=%v text=%q", gotBody["title"], text)
+	}
+
+	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.digest", tok, map[string]any{"kind": "memory.digest"}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("digest without user status %d", status)
+	}
+}
