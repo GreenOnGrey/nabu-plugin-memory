@@ -85,6 +85,14 @@ func (s *CommStore) MCPCall(ctx context.Context, uid uuid.UUID, name string, arg
 		return s.mcpCommitmentUpdate(ctx, uid, args)
 	case "commitment_create":
 		return s.mcpCommitmentCreate(ctx, uid, args)
+	case "comm_topic_find":
+		return s.mcpCommTopicFind(ctx, uid, args)
+	case "comm_note_save":
+		return s.mcpCommNoteSave(ctx, uid, args)
+	case "commitment_save":
+		return s.mcpCommitmentSave(ctx, uid, args)
+	case "commitment_close":
+		return s.mcpCommitmentClose(ctx, uid, args)
 	}
 	return "unknown tool " + name, true
 }

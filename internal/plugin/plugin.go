@@ -207,6 +207,19 @@ func claimsFrom(ctx context.Context) *CoreClaims {
 	return c
 }
 
+func hasScope(ctx context.Context, scope string) bool {
+	c := claimsFrom(ctx)
+	if c == nil {
+		return false
+	}
+	for _, s := range c.Scope {
+		if s == scope {
+			return true
+		}
+	}
+	return false
+}
+
 func handle(fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := fn(w, r); err != nil {
@@ -250,6 +263,9 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 		}
 		if comm != nil && comm.Consented(r.Context(), uid) {
 			tools = append(tools, commToolDefs()...)
+			if hasScope(r.Context(), "service") {
+				tools = append(tools, collectorToolDefs()...)
+			}
 		}
 		result = map[string]any{"tools": tools}
 	case "tools/call":
@@ -260,8 +276,8 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 		_ = json.Unmarshal(req.Params, &p)
 		var text string
 		var isErr bool
-		switch p.Name {
-		case "comm_search", "commitment_list", "commitment_update", "commitment_create":
+		switch {
+		case isCommTool(p.Name):
 			if comm == nil {
 				text, isErr = "the communications memory is unavailable", true
 			} else {
