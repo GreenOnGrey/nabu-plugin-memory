@@ -54,6 +54,10 @@ func Run(ctx context.Context, sourceDSN, targetDSN string) error {
 		return fmt.Errorf("source: %w", err)
 	}
 	defer src.Close(ctx)
+	// The source is read-only: the migration must never change the core database.
+	if _, err := src.Exec(ctx, `SET default_transaction_read_only = on`); err != nil {
+		return fmt.Errorf("source read-only: %w", err)
+	}
 	dst, err := pgx.Connect(ctx, targetDSN)
 	if err != nil {
 		return fmt.Errorf("target: %w", err)
