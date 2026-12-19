@@ -71,10 +71,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	choice := settings.CompactModel
-	if choice == nil {
-		choice = settings.Model
-	}
+	choice := settings.Model
 	if choice == nil {
 		return 0, 0, 0, nil
 	}

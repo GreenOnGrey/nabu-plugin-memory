@@ -424,8 +424,6 @@
       "thinkingGigachat": "公开 GigaChat API 不支持管理思考。",
       "thinkingNoReasoning": "模型不支持思考。",
       "months": "个月",
-      "compactModel": "压缩模型",
-      "compactModelHint": "留空则与采集模型相同。",
       "use": {
         "month": "月份",
         "users": "用户",

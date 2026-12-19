@@ -424,8 +424,6 @@
       "thinkingGigachat": "La API pública de GigaChat no permite gestionar el razonamiento.",
       "thinkingNoReasoning": "El modelo no admite razonamiento.",
       "months": "meses",
-      "compactModel": "Modelo de la unión",
-      "compactModelHint": "Vacío — el modelo de la recopilación.",
       "use": {
         "month": "Mes",
         "users": "Usuarios",

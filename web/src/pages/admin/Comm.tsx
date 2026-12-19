@@ -111,13 +111,12 @@ function CommSettings() {
   if (!s) return null;
   const models = (conns.data?.items ?? []).filter((c) => c.enabled).flatMap((c) => c.models.map((m) => ({ value: `${c.id}|${m.id}`, label: `${c.name} · ${m.name || m.id}` })));
   const choice = (v: CommAdminSettings["model"]) => (v ? `${v.connectionId}|${v.model}` : "");
-  const pick = (field: "model" | "embeddings" | "compactModel", v: string) => {
+  const pick = (field: "model" | "embeddings", v: string) => {
     const [connectionId, model] = v.split("|");
     save.mutate({ [field]: v ? { connectionId, model } : null });
   };
   const retention = Number(months ?? s.retentionMonths), l = Number((limit ?? String(s.monthlyLimitUsd)).replace(",", "."));
-  // the model whose thinking the setting governs is the collection's (design §3.10); the setting governs the
-  // compaction too
+  // the model of the collection is also the model of the compaction and of the memory-collector service agent
   const modelChoice = s.model;
   const conn = conns.data?.items.find((c) => c.id === modelChoice?.connectionId);
   const def = conn?.models.find((m) => m.id === modelChoice?.model);
@@ -141,13 +140,6 @@ function CommSettings() {
             {models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
           {!s.model && s.enabled && <div className="hint warn-t">{t("admin.comm.modelMissing")}</div>}
-        </div>
-        <div className="field">
-          <label htmlFor="comm-compact">{t("admin.comm.compactModel")}</label>
-          <select id="comm-compact" className="inp" value={choice(s.compactModel)} disabled={save.isPending} onChange={(e) => pick("compactModel", e.target.value)}>
-            <option value="">{t("admin.comm.compactModelHint")}</option>
-            {models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
         </div>
         <div className="field">
           <label htmlFor="comm-emb">{t("admin.comm.embeddings")}</label>

@@ -490,7 +490,6 @@ export interface CommAdminSettings {
   retentionDays: number;
   model: { connectionId: string; model: string } | null;
   /** the model of the compaction; null — the model of the collection (FTR.NAB.MEM-0001 R14, R25) */
-  compactModel: { connectionId: string; model: string } | null;
   embeddings: { connectionId: string; model: string } | null;
   monthlyLimitUsd: number;
   /** the time of a run of the collector and the threads of a batch set by the administrator; null — the

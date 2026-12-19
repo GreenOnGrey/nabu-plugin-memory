@@ -424,8 +424,6 @@
       "thinkingGigachat": "Die öffentliche GigaChat-API erlaubt keine Steuerung des Denkens.",
       "thinkingNoReasoning": "Das Modell unterstützt kein Denken.",
       "months": "Mon.",
-      "compactModel": "Modell der Zusammenführung",
-      "compactModelHint": "Leer — das Modell der Sammlung.",
       "use": {
         "month": "Monat",
         "users": "Nutzer",
