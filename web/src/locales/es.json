@@ -1,0 +1,523 @@
+{
+  "comm": {
+    "lead": "Lo que el agente sabe de usted y de su correspondencia de trabajo",
+    "tabs": {
+      "facts": "Hechos",
+      "comm": "Comunicaciones",
+      "commitments": "Compromisos",
+      "tasks": "Tareas de memoria"
+    },
+    "people": "Personas",
+    "topics": "Temas",
+    "person": "Persona",
+    "topic": "Tema",
+    "notes": "Notas",
+    "source": "fuente",
+    "sourceFilter": "Fuente",
+    "sources": {
+      "gmail": "Gmail",
+      "vkmail": "VK WorkMail",
+      "vkteams": "VK Teams",
+      "mail": "Correo",
+      "meeting": "Reunión"
+    },
+    "search": "Buscar en las notas",
+    "retry": "Reintentar",
+    "removeFilter": "Quitar el filtro",
+    "resetFilters": "Restablecer los filtros",
+    "notFound": "Ninguna nota coincide con el filtro",
+    "empty": "Aún no hay notas",
+    "emptyHint": "Las notas aparecerán tras la próxima recopilación.",
+    "count": "{count, plural, one {# nota} other {# notas}}",
+    "period": {
+      "label": "Período",
+      "all": "Todo el tiempo",
+      "days": "{count, plural, one {# día} other {# días}}"
+    },
+    "view": {
+      "label": "Vista",
+      "table": "Tabla",
+      "graph": "Grafo"
+    },
+    "cols": {
+      "when": "Cuándo",
+      "source": "Fuente",
+      "summary": "Resumen",
+      "open": "Abiertos",
+      "openTitle": "Compromisos abiertos",
+      "volume": "Volumen"
+    },
+    "invite": {
+      "title": "Aquí aparecerá su correspondencia de trabajo",
+      "text": "Nabu recopila cartas y mensajes y destaca personas, temas y compromisos.",
+      "action": "Activar la recopilación"
+    },
+    "banner": {
+      "backfill": "Recopilando el historial: {done} de {total} hilos procesados. Las notas aparecen a medida que se recopilan.",
+      "paused": "La recopilación está en pausa:",
+      "access": "no hay acceso a la fuente. Tras conectarla de nuevo la recopilación se reanuda sola.",
+      "budget": "se agotó el límite mensual. Se reanuda el próximo mes; los resúmenes siguen llegando.",
+      "byUser": "reanúdela en la sección Tareas.",
+      "off": "{days, plural, one {La recopilación está desactivada. Lo recopilado se conserva # día tras el último mensaje y sigue disponible para usted y el agente.} other {La recopilación está desactivada. Lo recopilado se conserva # días tras el último mensaje y sigue disponible para usted y el agente.}}"
+    },
+    "graph": {
+      "aria": "Grafo de personas y temas",
+      "node": "{count, plural, one {{label}, # nota} other {{label}, # notas}}",
+      "shown": "Mostrados: {nodes} de {totalNodes} nodos, {edges} de {totalEdges} enlaces",
+      "few": "Aún hay pocos vínculos",
+      "linked": "Vinculado con",
+      "panel": "Notas de la selección",
+      "showAll": "{count, plural, one {Mostrar # en la tabla} other {Mostrar los # en la tabla}}",
+      "minLinks": "{count, plural, one {Mostrar desde # vínculo} other {Mostrar desde # vínculos}}",
+      "notShown": "El nodo no se muestra: pocos enlaces",
+      "nodeDays": "{label}, {count, plural, one {# día} other {# días}} de conversación"
+    },
+    "note": {
+      "aria": "Nota",
+      "title": "Título",
+      "tags": "Personas y temas",
+      "removeTag": "Quitar la etiqueta",
+      "addTopic": "Añadir un tema",
+      "addPerson": "Añadir una persona",
+      "addPersonByEmail": "Añadir {email}",
+      "messages": "{count, plural, one {# mensaje} other {# mensajes}}",
+      "editHint": "Tras su edición el recopilador ya no reescribe el texto: lo nuevo se añade abajo como bloque aparte.",
+      "appended": "Añadido en la recopilación",
+      "sources": "Fuentes",
+      "open": "Abrir",
+      "more": "{count, plural, one {# más} other {# más}}",
+      "deleteTitle": "¿Eliminar la nota?",
+      "deleteText": "Se eliminarán la nota y sus compromisos. Este hilo no volverá a recopilarse.",
+      "compacted": "Unido de {count, plural, one {# registro} other {# registros}} · {date}",
+      "openThread": "Abrir el hilo",
+      "openChat": "Abrir el chat",
+      "allMessages": "Todos los mensajes ({count})",
+      "openSource": "Abrir en la fuente",
+      "prev": "La nota anterior",
+      "next": "La nota siguiente"
+    },
+    "cm": {
+      "mine": "yo debo",
+      "theirs": "me deben",
+      "close": "Marcar como hecho",
+      "reopen": "Volver a abrir",
+      "cancel": "Cancelar",
+      "cancelled": "cancelado",
+      "auto": "cerrado automáticamente",
+      "byAgent": "cerrado por el agente",
+      "due": "Plazo",
+      "changeDue": "Cambiar el plazo",
+      "noDue": "sin plazo",
+      "empty": "No hay compromisos abiertos",
+      "emptyClosed": "No hay compromisos cerrados",
+      "filter": {
+        "all": "Todos",
+        "mine": "Yo debo",
+        "theirs": "Me deben",
+        "open": "Abiertos",
+        "closed": "Cerrados",
+        "subordinate": "Deben los subordinados"
+      },
+      "group": {
+        "overdue": "Vencidos",
+        "today": "Hoy",
+        "week": "Esta semana",
+        "later": "Más tarde",
+        "undated": "Sin plazo",
+        "closed": "Cerrados"
+      },
+      "fromChat": "del chat",
+      "openChat": "Abrir la conversación",
+      "subordinate": "deben los subordinados",
+      "emptySubordinate": "No hay compromisos abiertos de subordinados",
+      "fromMeeting": "de una reunión",
+      "moment": "momento de la grabación"
+    },
+    "digest": {
+      "day": "No olvidar hoy",
+      "week": "No olvidar esta semana",
+      "count": "{count, plural, one {# compromiso} other {# compromisos}}",
+      "late": "{count, plural, one {# vencido} other {# vencidos}}"
+    },
+    "wizard": {
+      "title": "Activar la recopilación de comunicaciones",
+      "next": "Siguiente",
+      "enable": "Activar",
+      "steps": {
+        "consent": "1. Consentimiento",
+        "sources": "2. Fuentes",
+        "schedule": "3. Horario"
+      },
+      "read": {
+        "title": "Qué se lee.",
+        "text": "Sus cartas recibidas y enviadas y los chats donde escribió o fue mencionado."
+      },
+      "stored": {
+        "title": "Qué se guarda.",
+        "text": "Un resumen, los participantes, los temas y enlaces a los mensajes. El texto de los mensajes no se guarda."
+      },
+      "seen": {
+        "title": "Quién lo ve.",
+        "text": "Solo usted y su agente. El administrador no ve el contenido."
+      },
+      "remove": {
+        "title": "Cómo eliminar.",
+        "text": "Cualquier nota o todo lo recopilado — en Memoria, en cualquier momento."
+      },
+      "agree": "Entiendo que Nabu leerá mi correspondencia de trabajo y estoy de acuerdo",
+      "history": "Al activar se recopila la correspondencia de los últimos 30 días.",
+      "digests": "Resúmenes",
+      "digestDay": "Resumen diario — días laborables a las 9:00",
+      "digestWeek": "Resumen semanal — los lunes a las 9:00",
+      "digestHint": "El canal y la hora de los resúmenes pueden cambiarse después."
+    },
+    "tasks": {
+      "hint": "Las tareas activadas aparecen en la sección Tareas marcadas como Memoria. No cuentan para el límite de tareas activas.",
+      "collect": {
+        "title": "Recopilación de comunicaciones",
+        "text": "Lee cartas y mensajes nuevos, guarda notas y compromisos.",
+        "noSource": "Primero conecte una fuente de comunicaciones.",
+        "budget": "Límite mensual",
+        "budgetUsed": "{pct} % gastado"
+      },
+      "day": {
+        "title": "Resumen diario",
+        "text": "Qué hacer hoy según sus compromisos."
+      },
+      "week": {
+        "title": "Resumen semanal",
+        "text": "Qué hacer esta semana, incluidos los compromisos sin plazo."
+      },
+      "sources": "Fuentes",
+      "notConnected": "no conectada",
+      "channelUnavailable": "no disponible",
+      "interval": "Frecuencia",
+      "intervals": {
+        "15m": "Cada 15 minutos",
+        "1h": "Cada hora",
+        "4h": "Cada 4 horas",
+        "1d": "Una vez al día"
+      },
+      "hours": "Horas",
+      "roundTheClock": "Las 24 horas (si no, 8:00–20:00)",
+      "exclusions": "No recopilar",
+      "exclusionKind": "Tipo de exclusión",
+      "exclusionKinds": {
+        "senders": "Remitente",
+        "folders": "Carpeta",
+        "chats": "Chat"
+      },
+      "exclusionHint": {
+        "senders": "rrhh@empresa.es",
+        "folders": "Identificador de etiqueta o carpeta",
+        "chats": "Identificador del chat"
+      },
+      "addExclusion": "Añadir una exclusión",
+      "neverCollected": "Los boletines y las cartas automáticas nunca se recopilan.",
+      "days": "Días",
+      "weekday": "Día",
+      "time": "Hora",
+      "dayShort": {
+        "1": "Lun",
+        "2": "Mar",
+        "3": "Mié",
+        "4": "Jue",
+        "5": "Vie",
+        "6": "Sáb",
+        "7": "Dom"
+      },
+      "paused": {
+        "user": "En pausa. Reanúdela en la sección Tareas.",
+        "source_access": "En pausa: sin acceso a la fuente.",
+        "budget": "En pausa: límite mensual agotado.",
+        "archived": "En pausa: la cuenta estuvo archivada.",
+        "failed": "En pausa tras fallos. Vea el motivo en la sección Tareas."
+      },
+      "collected": "Recopilado",
+      "collectedText": "Registros: {notes}, compromisos abiertos: {commitments} · se guarda {months} meses",
+      "deleteAll": "Eliminar lo recopilado",
+      "deleteAllTitle": "¿Eliminar todo lo recopilado?",
+      "deleteAllText": "Se eliminan las notas ({notes}), los compromisos ({commitments}), las personas y los temas, y se desactivan las tareas de memoria. Los hechos se conservan.",
+      "muted": {
+        "title": "Los grupos silenciados no se recopilan",
+        "search": "Nombre de un grupo silenciado",
+        "included": "Se recopilan aunque estén silenciados",
+        "none": "No se encontraron grupos silenciados",
+        "error": "No se pudo leer la lista de grupos: vuelva a conectar VK WorkSpace"
+      },
+      "lastCompact": "Última unión: {date}",
+      "noCompact": "Aún no hubo unión",
+      "subordinates": {
+        "title": "Compromisos de subordinados",
+        "switch": "Recoger compromisos de subordinados",
+        "empty": "Todavía no hay nadie elegido. La lista sale de sus comunicaciones.",
+        "hint": "La lista sale de sus comunicaciones. Hasta 20 personas; hace falta un email.",
+        "limit": "Hasta 20 personas.",
+        "none": "Aún no hay personas con email en sus comunicaciones; aparecerán tras la recogida.",
+        "add": "Añadir un subordinado: nombre o email",
+        "needsEmail": "hace falta email",
+        "remove": "Quitar al subordinado"
+      }
+    },
+    "level": {
+      "day": "Día",
+      "week": "Semana",
+      "month": "Mes",
+      "thread": "Hilo",
+      "meeting": "Reunión"
+    },
+    "days": "{count, plural, one {# día} other {# días}}",
+    "filterPersonTopic": "Persona o tema",
+    "meetings": {
+      "upload": "Subir una reunión",
+      "uploadTitle": "Subir una reunión",
+      "uploadAction": "Subir",
+      "chooseFile": "Arrastre un audio aquí o elija un archivo",
+      "limits": "mp3, m4a, wav, ogg, opus · hasta {maxHours} h y {maxMb} MB",
+      "hint": "La grabación va al reconocedor y al modelo. La transcripción no se guarda; el resumen y los compromisos quedan en la memoria.",
+      "field": {
+        "title": "Título",
+        "time": "Fecha y hora",
+        "language": "Idioma"
+      },
+      "language": {
+        "ru": "Ruso",
+        "en": "Inglés",
+        "auto": "Detectar"
+      },
+      "queued": "Reunión en cola",
+      "openAudio": "Abrir la grabación",
+      "retry": "Reintentar",
+      "status": {
+        "queued": "En cola",
+        "transcribing": "Reconociendo",
+        "summarizing": "Preparando el resumen",
+        "ready": "Listo",
+        "failed": "Error",
+        "cancelled": "Cancelado"
+      },
+      "error": {
+        "asr": "el reconocimiento falló",
+        "model": "el modelo no está disponible",
+        "timeout": "se agotó el tiempo",
+        "quota": "no queda espacio",
+        "cancelled": "cancelado"
+      },
+      "fileProblem": {
+        "format": "Esto no es audio. Suba mp3, m4a, wav, ogg u opus.",
+        "size": "El archivo supera {maxMb} MB — elija una grabación de menos de {maxHours} h.",
+        "duration": "La grabación dura más de {maxHours} h — elija una más corta."
+      },
+      "queue": {
+        "summary": "{count, plural, one {# reunión en cola} other {# reuniones en cola}} · se procesa una",
+        "position": "{position} de {total}",
+        "eta": "unos {minutes} min"
+      },
+      "proposals": "Compromisos propuestos",
+      "proposal": {
+        "saved": "guardado",
+        "skipped": "omitido",
+        "take": "Tomar la propuesta",
+        "text": "Texto del compromiso",
+        "mine": "Debo yo",
+        "moment": "momento de la grabación",
+        "saveSelected": "Guardar seleccionados",
+        "skip": "Omitir",
+        "savedCount": "{count, plural, one {# compromiso guardado} other {# compromisos guardados}}",
+        "subordinate": "{name} es un subordinado: el compromiso se guardará como «deben los subordinados».",
+        "newPerson": "Persona nueva",
+        "person": "Debe la persona"
+      },
+      "addPerson": "Añadir «{name}»",
+      "note": {
+        "deleteText": "La nota, su audio y sus compromisos se eliminarán. Se liberará espacio."
+      }
+    },
+    "morePeople": "{count, plural, one {# persona más: {names}} other {# personas más: {names}}}",
+    "moreTopics": "{count, plural, one {# tema más: {names}} other {# temas más: {names}}}"
+  },
+  "memory": {
+    "title": "Memoria",
+    "lead": "Lo que su agente recuerda de usted. Guarda datos en las conversaciones; puede editar, eliminar o añadir registros.",
+    "search": "Buscar en la memoria",
+    "add": "Añadir registro",
+    "clear": "Borrar todo",
+    "clearTitle": "¿Borrar la memoria?",
+    "clearText": "Se eliminarán todos los registros. El agente dejará de usarlos desde el próximo mensaje.",
+    "clearConfirm": "Borrar todo",
+    "empty": "La memoria está vacía",
+    "emptyHint": "Diga al agente qué recordar o añada un registro.",
+    "notFound": "No se encontró nada",
+    "fromChat": "de una conversación",
+    "manual": "añadido a mano",
+    "editTitle": "Editar registro",
+    "text": "Texto",
+    "pinned": "Tener siempre en cuenta"
+  },
+  "tasks": {
+    "memory": {
+      "memory_collect": "Recopilación de comunicaciones",
+      "memory_digest_day": "Resumen diario",
+      "memory_digest_week": "Resumen semanal",
+      "memory_collect_text": "Correo y mensajería",
+      "memory_digest_day_text": "Compromisos de hoy",
+      "memory_digest_week_text": "Compromisos de la semana",
+      "configure": "Configurar",
+      "pause": "Pausar",
+      "collected": "Mensajes: {messages}, notas nuevas: {notes}",
+      "items": "{count, plural, one {# punto} other {# puntos}}",
+      "nothing": "Nada que recordar",
+      "nothingNew": "Nada nuevo",
+      "truncated": "No leído por el volumen: {chats}",
+      "truncatedChat": "{chat}: leídos los últimos {count}",
+      "rateLimited": "La fuente limita la frecuencia de solicitudes: la próxima ejecución repetirá la recopilación",
+      "busy": "La recopilación anterior sigue en curso: se omitió la ejecución"
+    }
+  },
+  "admin": {
+    "comm": {
+      "intervals": "Intervalos de recopilación",
+      "intervalsHint": "Los intervalos que el recopilador de memoria ofrece a los usuarios; una tarea nueva toma el predeterminado.",
+      "defaultInterval": "Intervalo predeterminado",
+      "title": "Memoria de comunicaciones",
+      "lead": "Los usuarios activan ellos mismos la recopilación de su correo y mensajería, tras su consentimiento.",
+      "enabled": "Permitir la memoria de comunicaciones",
+      "retention": "Conservación de las notas",
+      "retentionHint": "Los registros mensuales y los hilos de correo. Los diarios y semanales se guardan hasta la unión.",
+      "model": "Modelo de la recopilación",
+      "notChosen": "No elegido",
+      "modelMissing": "Sin modelo la recopilación no se ejecuta.",
+      "limit": "Límite mensual por usuario",
+      "limitHint": "Al agotarse, la recopilación se pausa hasta el próximo mes; los resúmenes siguen funcionando. 0 — sin límite.",
+      "collectTitle": "Recopilación",
+      "runTimeout": "Tiempo para un lote",
+      "minutes": "minutos",
+      "runTimeoutHint": "Cuánto trabaja el recopilador en un lote de mensajes antes de que el lote cuente como fallido. Se aplica a los lotes iniciados después de guardar.",
+      "batchThreads": "Hilos por lote",
+      "batchThreadsHint": "Menos hilos acortan el lote para que quepa en su tiempo; más hilos significan menos ejecuciones del modelo. Se aplica desde la próxima recopilación.",
+      "byDefault": "Por defecto: {value} (ajuste de la instalación)",
+      "reset": "Restablecer valor por defecto",
+      "sources": "Fuentes de comunicaciones",
+      "sourcesHint": "Un servidor MCP personal pasa a ser fuente cuando existe un adaptador para él.",
+      "server": "Servidor MCP",
+      "adapter": "Adaptador",
+      "gives": "Ofrece",
+      "isSource": "Fuente",
+      "unpublished": "no publicado",
+      "usage": "Uso de este mes",
+      "enabledUsers": "Recopilación activada",
+      "notes": "Notas",
+      "runs": "Ejecuciones",
+      "cost": "Coste",
+      "user": "Usuario",
+      "embeddings": "Modelo de la búsqueda por significado",
+      "embeddingsHint": "Un modelo de embeddings de una conexión. Tras un cambio los vectores se recalculan en segundo plano.",
+      "wordsOnly": "La búsqueda funciona solo por palabras: elija un modelo de embeddings.",
+      "noVectors": "La base de datos no tiene la extensión vector: la búsqueda funciona solo por palabras.",
+      "thinkingOff": "Desactivar el razonamiento",
+      "thinkingWay": "Forma",
+      "thinkingChatTemplate": "chat_template_kwargs — Qwen con vLLM o LiteLLM",
+      "thinkingReasoningEffort": "reasoning_effort = none — compatibles con OpenAI",
+      "thinkingHint": "Se aplica a la recopilación y a la compactación: cada solicitud lleva un parámetro que desactiva el razonamiento. En el chat el modelo funciona como antes.",
+      "thinkingAllowHint": "Desactivado: no se envía el parámetro, el modelo funciona con el valor por defecto del proveedor.",
+      "thinkingProvider": "La forma la define el proveedor: el parámetro thinking con el valor disabled.",
+      "thinkingGigachat": "La API pública de GigaChat no permite gestionar el razonamiento.",
+      "thinkingNoReasoning": "El modelo no admite razonamiento.",
+      "months": "meses",
+      "compactModel": "Modelo de la unión",
+      "compactModelHint": "Vacío — el modelo de la recopilación.",
+      "use": {
+        "month": "Mes",
+        "users": "Usuarios",
+        "activeUsers": "{count} activos",
+        "records": "Registros",
+        "levelsShort": "D {day} · S {week} · M {month} · H {thread} · R {meeting}",
+        "compaction": "Unión",
+        "ratio": "×{ratio}",
+        "ratioHint": "{in} → {out} caracteres",
+        "costTitle": "Coste",
+        "costSplit": "Recogida {collect} · compactación {compact} · reuniones {meetings}",
+        "broken": "La unión no funciona",
+        "brokenFilter": "Mostrar solo estos usuarios",
+        "charts": {
+          "cost": "Coste, $",
+          "volume": "Mensajes y registros",
+          "levels": "Registros por nivel",
+          "meetings": "Grabaciones de voz compactadas"
+        },
+        "series": {
+          "collect": "Recopilación",
+          "compact": "Unión",
+          "messages": "Mensajes",
+          "created": "Registros creados",
+          "meetingRecords": "Registros de reuniones",
+          "meetingMinutes": "Minutos"
+        },
+        "collectBlock": "Recopilación",
+        "outcomes": {
+          "ok": "Hecho",
+          "busy": "Ocupado",
+          "rate_limited": "Limitado",
+          "source_access": "Sin acceso",
+          "timeout": "Tiempo agotado",
+          "error": "Error"
+        },
+        "bySource": "Mensajes leídos por fuente",
+        "compactBlock": "Unión",
+        "lastNight": "Última noche: {date}",
+        "okCount": "Con éxito: {count}",
+        "failedCount": "Con error: {count}",
+        "commitmentsBlock": "Compromisos",
+        "commitmentsOpen": "Abiertos: {count}",
+        "commitmentsClosed": "Cerrados este mes: {count}",
+        "commitmentsOverdue": "Vencidos: {count}",
+        "cols": {
+          "user": "Usuario",
+          "notes": "Registros",
+          "runs": "Ejecuciones",
+          "lastCollect": "Última recopilación",
+          "costCollect": "Coste de la recopilación",
+          "costCompact": "Coste de la unión",
+          "limit": "Límite",
+          "lastCompact": "Última unión",
+          "openCommitments": "Abiertos",
+          "meetings": "Reuniones",
+          "meetingMinutes": "Minutos"
+        },
+        "noData": "No hay datos de este mes",
+        "chip": "Solo {email}",
+        "chipClear": "Mostrar a todos",
+        "shares": "{count} · {pct} %",
+        "chips": {
+          "lastNight": "Última noche",
+          "ok": "Con éxito",
+          "failed": "Con error",
+          "open": "Abiertos",
+          "closed": "Cerrados este mes",
+          "overdue": "Vencidos",
+          "meetingCount": "Reuniones",
+          "meetingMinutes": "Minutos",
+          "meetingCost": "Coste",
+          "meetingFailed": "Fallidas"
+        },
+        "meetingsBlock": "Reuniones"
+      },
+      "tabs": {
+        "settings": "Ajustes",
+        "stats": "Estadísticas"
+      },
+      "thinkingWayInConnection": "La forma de desactivar el razonamiento se configura en la conexión del modelo."
+    }
+  },
+  "chat": {
+    "commitments": {
+      "show": "Mostrar acuerdos",
+      "hide": "Contraer",
+      "empty": "No hay acuerdos abiertos",
+      "all": "Todos los acuerdos",
+      "count": "{count, plural, one {# acuerdo} other {# acuerdos}}",
+      "subordinates": "Subordinados",
+      "subordinatesHint": "Muestra los compromisos de subordinados; la recogida se configura en Memoria."
+    }
+  }
+}

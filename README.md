@@ -14,8 +14,7 @@ Implemented in this repository:
 - communication usage statistics, plugin settings and collection intervals;
 - scheduled job entry for `memory.collect` (executes collection in the plugin through the core source tool proxy and model gateway; `memory-collector` remains a visible service agent in core);
 - user lifecycle events (`user.archived`, `user.restored`, `user.purged`) with data preservation on archive;
-- database schema migrations and the idempotent `migrate-data` job with checksum ledger;
-- `verify-data` mode that compares every source memory table with the plugin database and the migration ledger (the gate before removing the old core tables/routes and before enabling the plugin on a fresh cutover);
+- database schema migrations (the one-off data migration from core completed before the contract migration dropped the old tables);
 - memory tasks synchronised with the core `plugin_jobs` API (create/pause/update by task settings), with per-task last run status stored in `memory_task_runs` and shown on the memory tasks tab;
 - `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - `memory.digest` job that builds daily/weekly commitment digests and delivers them to the user main chat through the core message API;
@@ -26,7 +25,3 @@ Implemented in this repository:
 - React Module Federation remote served under `/plugins/memory/ui/`.
 
 Checks: `go test ./...` (integration tests use `TEST_DATABASE_URL` with pgvector), and `cd web && npm ci && npm run lint && npm test && npm run build`.
-
-## Data cutover gate
-
-Before stage 4 removes the old memory tables/routes from `nabu-core`, run `verify-data` against the production source backup and the plugin database while `api`/`worker` are paused (or immediately after the cutover job, before new writes). It reports every table (`verified`, `absent_in_source`, `missing_in_target`, `not_in_ledger`, `target_mismatch`, `ledger_mismatch`) and exits non-zero on any mismatch. The old tables and routes must not be dropped until every source table is `verified` and the data is confirmed on prod.
