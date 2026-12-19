@@ -175,6 +175,9 @@ func (s *CommStore) uploadMeetingHTTP(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
+	if s.CoreURL != "" && s.Secret != "" {
+		go s.processMeeting(context.Background(), uid, m.ID)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusAccepted)
 	writeJSON(w, map[string]any{"meeting": m})

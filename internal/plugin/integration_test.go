@@ -1119,3 +1119,81 @@ func TestMeetingUploadAndAudio(t *testing.T) {
 		t.Fatalf("bad language status %d", status)
 	}
 }
+
+func TestMeetingProcessingTranscribesAndSummarizes(t *testing.T) {
+	var transcribeCalls, chatCalls int
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/internal/v1/plugins/memory/meetings/transcribe":
+			transcribeCalls++
+			if r.Header.Get("Authorization") != "Bearer secret" {
+				t.Errorf("transcribe auth: %s", r.Header.Get("Authorization"))
+			}
+			_, _ = w.Write([]byte(`{"text":"We agreed to ship the release","language":"ru","engine":"whisper","model":"small","duration":120}`))
+		case "/internal/v1/plugins/memory/models/chat":
+			chatCalls++
+			_, _ = w.Write([]byte(`{"text":"{\"title\":\"Release sync\",\"summary\":\"Agreed to ship the release\",\"topics\":[\"Release\"]}","costUsd":0.01}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	if status, _ := env.request(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"model": map[string]any{"connectionId": "conn-1", "model": "chat-v1"},
+	}); status != http.StatusOK {
+		t.Fatalf("settings status %d", status)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("title", "Sync")
+	_ = mw.WriteField("language", "ru")
+	fw, _ := mw.CreateFormFile("file", "sync.mp3")
+	_, _ = fw.Write([]byte("fake-audio-bytes"))
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, env.server.URL+"/comm/meetings", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status %d: %+v", resp.StatusCode, out)
+	}
+	id := out["meeting"].(map[string]any)["id"].(string)
+	meetingID := uuid.MustParse(id)
+	var status string
+	var noteID *uuid.UUID
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := env.pool.QueryRow(context.Background(), `SELECT status, note_id FROM comm_meetings WHERE user_id=$1 AND id=$2`, uid, meetingID).Scan(&status, &noteID); err != nil {
+			t.Fatal(err)
+		}
+		if status == "ready" || status == "failed" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if status != "ready" || noteID == nil || transcribeCalls != 1 || chatCalls != 1 {
+		t.Fatalf("processed meeting: status=%s note=%v transcribe=%d chat=%d", status, noteID, transcribeCalls, chatCalls)
+	}
+	var title, summary, level string
+	if err := env.pool.QueryRow(context.Background(), `SELECT title, summary, level FROM comm_notes WHERE id=$1`, *noteID).Scan(&title, &summary, &level); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Release sync" || summary != "Agreed to ship the release" || level != "meeting" {
+		t.Fatalf("meeting note: %q %q %q", title, summary, level)
+	}
+	var topics int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='topic'`, uid, *noteID).Scan(&topics)
+	if topics != 1 {
+		t.Fatalf("meeting topics: %d", topics)
+	}
+}
