@@ -271,8 +271,8 @@ func TestCommNotesCommitmentsTopicsAndMeetings(t *testing.T) {
 	if status != http.StatusOK || meeting["title"] != "Weekly sync" || meeting["status"] != "queued" {
 		t.Fatalf("meeting get: %d %+v", status, meeting)
 	}
-	if status, _ := env.request(http.MethodPost, "/comm/meetings", tok, map[string]any{"title": "x"}); status != http.StatusNotImplemented {
-		t.Fatalf("meeting upload stub status %d", status)
+	if status, _ := env.request(http.MethodPost, "/comm/meetings", tok, map[string]any{"title": "x"}); status != http.StatusBadRequest {
+		t.Fatalf("meeting upload without multipart status %d", status)
 	}
 	if status, _ := env.request(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/cancel", tok, nil); status != http.StatusNoContent {
 		t.Fatalf("cancel meeting status %d", status)
