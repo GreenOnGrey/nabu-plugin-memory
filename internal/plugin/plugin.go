@@ -85,6 +85,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("postgres: %w", err)
 	}
 	store := &MemoryStore{Pool: pool}
+	comm := &CommStore{Pool: pool}
 	r := chi.NewRouter()
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	r.Get("/plugin/manifest", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, cfg.Manifest()) })
@@ -96,6 +97,12 @@ func Run(ctx context.Context, cfg Config) error {
 		r.Patch("/memories/{id}", handle(store.UpdateHTTP))
 		r.Delete("/memories/{id}", handle(store.DeleteHTTP))
 		r.Delete("/memories", handle(store.ClearHTTP))
+		r.Get("/comm/notes", handle(comm.ListNotesHTTP))
+		r.Get("/comm/notes/{id}", handle(comm.GetNoteHTTP))
+		r.Patch("/comm/notes/{id}", handle(comm.PatchNoteHTTP))
+		r.Delete("/comm/notes/{id}", handle(comm.DeleteNoteHTTP))
+		r.Get("/commitments", handle(comm.ListCommitmentsHTTP))
+		r.Patch("/commitments/{id}", handle(comm.PatchCommitmentHTTP))
 		r.Post("/internal/v1/events", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"ok": true})
 		})
