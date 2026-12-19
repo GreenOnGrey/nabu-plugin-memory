@@ -12,11 +12,11 @@ Implemented in this repository:
 - communications notes, commitments, people, topics, graph, consent, memory tasks and settings;
 - meetings upload with stored audio, list/card/audio playback/cancel/retry and confirmed meeting commitments (transcribed and summarized through core ASR/model gateway);
 - communication usage statistics, plugin settings and collection intervals;
-- scheduled job entry for `memory.collect` (calls core service agent `memory-collector` through `agent-runs`);
+- scheduled job entry for `memory.collect` (executes collection in the plugin through the core source tool proxy and model gateway; `memory-collector` remains a visible service agent in core);
 - user lifecycle events (`user.archived`, `user.restored`, `user.purged`) with data preservation on archive;
 - database schema migrations and the idempotent `migrate-data` job with checksum ledger;
 - `verify-data` mode that compares every source memory table with the plugin database and the migration ledger (the gate before removing the old core tables/routes and before enabling the plugin on a fresh cutover);
-- memory tasks synchronised with the core `plugin_jobs` API (create/pause/update by task settings);
+- memory tasks synchronised with the core `plugin_jobs` API (create/pause/update by task settings), with per-task last run status stored in `memory_task_runs` and shown on the memory tasks tab;
 - `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - `memory.digest` job that builds daily/weekly commitment digests and delivers them to the user main chat through the core message API;
 - `memory.compact` job that compacts closed day notes into week notes through the core chat gateway, preserving messages, commitments, people and topics;
