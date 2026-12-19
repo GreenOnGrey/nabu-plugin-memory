@@ -89,7 +89,8 @@ type Server struct {
 
 // NewServer builds the plugin server for the given configuration and database.
 func NewServer(cfg Config, pool *pgxpool.Pool) *Server {
-	return &Server{cfg: cfg, pool: pool, store: &MemoryStore{Pool: pool}, comm: &CommStore{Pool: pool}}
+	return &Server{cfg: cfg, pool: pool, store: &MemoryStore{Pool: pool},
+		comm: &CommStore{Pool: pool, CoreURL: cfg.CoreURL, Secret: cfg.Secret}}
 }
 
 // Handler mounts the plugin HTTP API: Manifest, MCP, jobs, lifecycle events and UI.

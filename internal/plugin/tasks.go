@@ -23,6 +23,7 @@ type memoryTask struct {
 	NextRunAt *time.Time     `json:"nextRunAt"`
 	LastRun   any            `json:"lastRun"`
 	Schedule  any            `json:"schedule"`
+	JobID     *uuid.UUID     `json:"-"`
 }
 
 type taskSchedule struct {
@@ -34,7 +35,7 @@ type taskSchedule struct {
 }
 
 const memoryTaskCols = `kind, enabled, settings, task_id, schedule_kind, run_at, COALESCE(cron,''), timezone, channel,
-	COALESCE(status,'off'), pause_kind, pause_reason, next_run_at, failures, last_run, created_at, COALESCE(title,''), COALESCE(instruction,'')`
+	COALESCE(status,'off'), pause_kind, pause_reason, next_run_at, failures, last_run, created_at, COALESCE(title,''), COALESCE(instruction,''), job_id`
 
 func scanMemoryTask(row pgx.Row) (memoryTask, error) {
 	var (
@@ -54,14 +55,16 @@ func scanMemoryTask(row pgx.Row) (memoryTask, error) {
 		lastRunRaw     []byte
 		createdAt      *time.Time
 		title, instr   string
+		jobID          *uuid.UUID
 	)
 	if err := row.Scan(&kind, &enabled, &raw, &taskID, &scheduleKind, &runAt, &cron, &timezone, &channel,
-		&status, &pauseKind, &pauseReason, &nextRunAt, &failures, &lastRunRaw, &createdAt, &title, &instr); err != nil {
+		&status, &pauseKind, &pauseReason, &nextRunAt, &failures, &lastRunRaw, &createdAt, &title, &instr, &jobID); err != nil {
 		return memoryTask{}, err
 	}
 	t := defaultTask(kind)
 	t.Enabled = enabled
 	t.TaskID = taskID
+	t.JobID = jobID
 	t.PauseKind = pauseKind
 	t.NextRunAt = nextRunAt
 	t.Status = status
@@ -208,6 +211,7 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	out.JobID = s.syncTaskJob(r.Context(), uid, &out, out.JobID)
 	writeJSON(w, out)
 	return nil
 }
