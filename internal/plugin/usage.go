@@ -1,11 +1,16 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -298,17 +303,36 @@ func (s *CommStore) UsageDailyHTTP(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// AdminSourcesHTTP serves GET /comm/sources. Source catalog entries belong to
-// the core MCP catalog; the plugin returns the shape the admin tab expects
-// until the adapter registry is moved.
+// AdminSourcesHTTP proxies the core MCP catalog sources of communications
+// (FTR.NAB.MEM-0004 R9); the catalog and adapters remain in the core until moved.
 func (s *CommStore) AdminSourcesHTTP(w http.ResponseWriter, _ *http.Request) error {
-	writeJSON(w, map[string]any{"items": []any{}, "adapters": []string{}})
+	if s.CoreURL == "" || s.Secret == "" {
+		return badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
+	}
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Secret)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return badCode(http.StatusBadGateway, "core_api_unavailable", "core catalog API: "+err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode >= 400 {
+		return badCode(http.StatusBadGateway, "core_api_error", fmt.Sprintf("core catalog API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(raw)
 	return nil
 }
 
-// PatchAdminSourceHTTP serves PATCH /comm/sources/{id}: until the adapter
-// registry is moved, marking a source is refused, never silently accepted.
+// PatchAdminSourceHTTP proxies PATCH /comm/sources/{id} to the core catalog.
 func (s *CommStore) PatchAdminSourceHTTP(w http.ResponseWriter, r *http.Request) error {
+	if s.CoreURL == "" || s.Secret == "" {
+		return badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
+	}
 	var in struct {
 		Adapter    *string `json:"adapter"`
 		CommSource *bool   `json:"commSource"`
@@ -316,7 +340,24 @@ func (s *CommStore) PatchAdminSourceHTTP(w http.ResponseWriter, r *http.Request)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return bad(http.StatusBadRequest, "invalid JSON body")
 	}
-	return badCode(http.StatusNotImplemented, "source_registry_not_moved", "the adapter registry is not moved to the plugin yet")
+	body, _ := json.Marshal(in)
+	req, err := http.NewRequest(http.MethodPatch, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources/"+chi.URLParam(r, "id"), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.Secret)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return badCode(http.StatusBadGateway, "core_api_unavailable", "core catalog API: "+err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 400 {
+		return badCode(http.StatusBadGateway, "core_api_error", fmt.Sprintf("core catalog API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 var _ = context.Background

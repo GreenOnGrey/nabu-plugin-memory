@@ -447,11 +447,40 @@ func TestAdminUsageAndSources(t *testing.T) {
 	}
 
 	status, src := env.json(http.MethodGet, "/comm/sources", tok, nil)
-	if status != http.StatusOK || src["items"] == nil || src["adapters"] == nil {
-		t.Fatalf("sources shape: %d %+v", status, src)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("sources without core: %d %+v", status, src)
 	}
-	if status, _ := env.request(http.MethodPatch, "/comm/sources/"+uuid.NewString(), tok, map[string]any{"commSource": true}); status != http.StatusNotImplemented {
+}
+
+func TestSourcesProxyCoreCatalog(t *testing.T) {
+	var gotMethod, gotPath, gotAuth string
+	var gotBody map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotAuth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		if r.Method == http.MethodPatch {
+			_ = json.NewDecoder(r.Body).Decode(&gotBody)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":"11111111-1111-1111-1111-111111111111","name":"gmail","adapter":"gmail","commSource":true}],"adapters":["gmail","mail","vkworkspace"]}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	tok := env.token(uuid.New())
+	status, out := env.json(http.MethodGet, "/comm/sources", tok, nil)
+	if status != http.StatusOK || len(out["items"].([]any)) != 1 || len(out["adapters"].([]any)) != 3 {
+		t.Fatalf("sources proxy: %d %+v", status, out)
+	}
+	if gotMethod != http.MethodGet || gotPath != "/internal/v1/plugins/memory/sources" || gotAuth != "Bearer secret" {
+		t.Fatalf("core sources call: %s %s %s", gotMethod, gotPath, gotAuth)
+	}
+	item := uuid.New()
+	if status, _ := env.request(http.MethodPatch, "/comm/sources/"+item.String(), tok, map[string]any{"adapter": "gmail", "commSource": true}); status != http.StatusNoContent {
 		t.Fatalf("source patch status %d", status)
+	}
+	if gotMethod != http.MethodPatch || gotPath != "/internal/v1/plugins/memory/sources/"+item.String() || gotAuth != "Bearer secret" || gotBody["adapter"] != "gmail" || gotBody["commSource"] != true {
+		t.Fatalf("core source patch: %s %s auth=%s body=%+v", gotMethod, gotPath, gotAuth, gotBody)
 	}
 }
 
