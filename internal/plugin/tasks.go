@@ -38,7 +38,13 @@ const memoryTaskCols = `kind, enabled, settings, task_id, schedule_kind, run_at,
 	COALESCE(status,'off'), pause_kind, pause_reason, next_run_at, failures, last_run, created_at, COALESCE(title,''), COALESCE(instruction,''), job_id`
 
 func scanMemoryTask(row pgx.Row) (memoryTask, error) {
+	t, _, err := scanMemoryTaskRow(row, false)
+	return t, err
+}
+
+func scanMemoryTaskRow(row pgx.Row, withUser bool) (memoryTask, uuid.UUID, error) {
 	var (
+		userID         uuid.UUID
 		kind           string
 		enabled        bool
 		raw            []byte
@@ -57,9 +63,13 @@ func scanMemoryTask(row pgx.Row) (memoryTask, error) {
 		title, instr   string
 		jobID          *uuid.UUID
 	)
-	if err := row.Scan(&kind, &enabled, &raw, &taskID, &scheduleKind, &runAt, &cron, &timezone, &channel,
-		&status, &pauseKind, &pauseReason, &nextRunAt, &failures, &lastRunRaw, &createdAt, &title, &instr, &jobID); err != nil {
-		return memoryTask{}, err
+	dest := []any{&kind, &enabled, &raw, &taskID, &scheduleKind, &runAt, &cron, &timezone, &channel,
+		&status, &pauseKind, &pauseReason, &nextRunAt, &failures, &lastRunRaw, &createdAt, &title, &instr, &jobID}
+	if withUser {
+		dest = append([]any{&userID}, dest...)
+	}
+	if err := row.Scan(dest...); err != nil {
+		return memoryTask{}, uuid.Nil, err
 	}
 	t := defaultTask(kind)
 	t.Enabled = enabled
@@ -99,7 +109,7 @@ func scanMemoryTask(row pgx.Row) (memoryTask, error) {
 	_ = createdAt
 	_ = title
 	_ = instr
-	return t, nil
+	return t, userID, nil
 }
 
 func defaultTask(kind string) memoryTask {

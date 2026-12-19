@@ -173,3 +173,45 @@ func (s *CommStore) syncTaskJob(ctx context.Context, uid uuid.UUID, task *memory
 	}
 	return &out.ID
 }
+
+// reconcileTaskJobs creates the core plugin_jobs entries for active memory
+// tasks that have no job yet, e.g. tasks imported by the data migration
+// (FTR.NAB.MEM-0004 R3, R6). It runs at startup and periodically; while the
+// core API is down (during cutover it is scaled to zero and the plugin starts
+// first) the next tick retries.
+func (s *Server) reconcileTaskJobs(ctx context.Context) {
+	if s.cfg.CoreURL == "" || s.cfg.Secret == "" {
+		return
+	}
+	type pending struct {
+		uid  uuid.UUID
+		task memoryTask
+	}
+	var list []pending
+	err := pgxBegin(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('nabu.maintenance','on',true)`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT user_id, `+memoryTaskCols+` FROM memory_tasks
+			WHERE enabled AND status='active' AND job_id IS NULL`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			task, uid, err := scanMemoryTaskRow(rows, true)
+			if err != nil {
+				return err
+			}
+			list = append(list, pending{uid: uid, task: task})
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "memory task job reconcile query", "err", err)
+		return
+	}
+	for i := range list {
+		s.comm.syncTaskJob(ctx, list[i].uid, &list[i].task, nil)
+	}
+}
