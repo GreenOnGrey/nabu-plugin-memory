@@ -952,3 +952,80 @@ func TestDigestJobDeliversToCoreMessages(t *testing.T) {
 		t.Fatalf("digest without user status %d", status)
 	}
 }
+
+func TestCompactJobCompactsClosedDayNotes(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotBody map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"text":"{\"title\":\"Weekly summary\",\"summary\":\"Condensed summary\",\"topics\":[\"Alpha\"]}","costUsd":0.01}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	if status, _ := env.request(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"model": map[string]any{"connectionId": "conn-1", "model": "chat-v1"}, "thinkingOff": true,
+	}); status != http.StatusOK {
+		t.Fatalf("settings status %d", status)
+	}
+	itemID := uuid.New()
+	old1, old2 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	var id1, id2 uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_notes (user_id,item_id,source,thread_key,day_key,title,summary,first_at,last_at,level)
+		VALUES ($1,$2,'email','t1','2026-11-02','Day one','first summary',$3,$4,'day') RETURNING id`, uid, itemID, old1, old1).Scan(&id1); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_notes (user_id,item_id,source,thread_key,day_key,title,summary,first_at,last_at,level)
+		VALUES ($1,$2,'email','t1','2026-11-03','Day two','second summary',$3,$4,'day') RETURNING id`, uid, itemID, old2, old2).Scan(&id2); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, env.pool, `INSERT INTO comm_settings (user_id, consent_at, notes_count) VALUES ($1, now(), 2) ON CONFLICT (user_id) DO UPDATE SET notes_count=2`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_note_messages (user_id,note_id,message_id,author,sent_at,title,url) VALUES ($1,$2,'m1','Alice',$3,'Mail','https://example.test/m1')`, uid, id1, old1)
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id,note_id,text,direction,origin) VALUES ($1,$2,'Send the report','mine','collected')`, uid, id1)
+	var personID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_people (user_id,email,name) VALUES ($1,'alice@example.com','Alice') RETURNING id`, uid).Scan(&personID); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, env.pool, `INSERT INTO comm_note_tags (user_id,note_id,kind,tag_id) VALUES ($1,$2,'person',$3)`, uid, id1, personID)
+
+	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.compact", tok, map[string]any{
+		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.compact", "userId": uid, "payload": map[string]any{"limit": 10},
+	})
+	if status != http.StatusOK || out["result"] != "ok" || out["compacted"].(float64) != 1 || out["failed"].(float64) != 0 {
+		t.Fatalf("compact job: %d %+v", status, out)
+	}
+	if gotPath != "/internal/v1/plugins/memory/models/chat" || gotAuth != "Bearer secret" || gotBody["connectionId"] != "conn-1" || gotBody["model"] != "chat-v1" || gotBody["thinkingOff"] != true {
+		t.Fatalf("core chat call: path=%q auth=%q body=%+v", gotPath, gotAuth, gotBody)
+	}
+	var oldCount int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE user_id=$1 AND id IN ($2,$3)`, uid, id1, id2).Scan(&oldCount); err != nil || oldCount != 0 {
+		t.Fatalf("old day notes left: %d %v", oldCount, err)
+	}
+	var newID uuid.UUID
+	var level, title, summary string
+	if err := env.pool.QueryRow(context.Background(), `SELECT id, level, title, summary FROM comm_notes WHERE user_id=$1 AND thread_key='t1'`, uid).Scan(&newID, &level, &title, &summary); err != nil {
+		t.Fatalf("new week note: %v", err)
+	}
+	if level != "week" || title != "Weekly summary" || summary != "Condensed summary" {
+		t.Fatalf("new week note: %s %q %q", level, title, summary)
+	}
+	var messages, people, topics int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_messages WHERE user_id=$1 AND note_id=$2`, uid, newID).Scan(&messages)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='person'`, uid, newID).Scan(&people)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='topic'`, uid, newID).Scan(&topics)
+	if messages != 1 || people != 1 || topics != 1 {
+		t.Fatalf("copied data: messages=%d people=%d topics=%d", messages, people, topics)
+	}
+	var linked uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT note_id FROM commitments WHERE user_id=$1 AND text='Send the report'`, uid).Scan(&linked); err != nil || linked != newID {
+		t.Fatalf("commitment link: %v %v", linked, err)
+	}
+	var notesCount int
+	if err := env.pool.QueryRow(context.Background(), `SELECT notes_count FROM comm_settings WHERE user_id=$1`, uid).Scan(&notesCount); err != nil || notesCount != 1 {
+		t.Fatalf("notes_count: %d %v", notesCount, err)
+	}
+}

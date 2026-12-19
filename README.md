@@ -19,6 +19,7 @@ Implemented in this repository:
 - memory tasks synchronised with the core `plugin_jobs` API (create/pause/update by task settings);
 - `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - `memory.digest` job that builds daily/weekly commitment digests and delivers them to the user main chat through the core message API;
+- `memory.compact` job that compacts closed day notes into week notes through the core chat gateway, preserving messages, commitments, people and topics;
 - React Module Federation remote served under `/plugins/memory/ui/`.
 
 Checks: `go test ./...` (integration tests use `TEST_DATABASE_URL` with pgvector), and `cd web && npm ci && npm run lint && npm test && npm run build`.

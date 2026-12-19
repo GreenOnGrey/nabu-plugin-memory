@@ -42,7 +42,7 @@ func (s *Server) JobHTTP(w http.ResponseWriter, r *http.Request) error {
 	case "memory.digest":
 		return s.runDigestJob(w, r, in)
 	case "memory.compact":
-		return bad(http.StatusNotImplemented, "job kind "+kind+" is not moved yet")
+		return s.runCompactJob(w, r, in)
 	default:
 		return bad(http.StatusNotFound, "unknown job kind")
 	}
