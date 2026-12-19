@@ -111,7 +111,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 			if len([]rune(content)) > 24000 {
 				content = string([]rune(content)[:24000])
 			}
-			prompt, _ := json.Marshal(map[string]any{"threadKey": t.Key, "dayKey": t.DayKey, "source": b.source, "today": time.Now().UTC().Format(time.DateOnly), "contents": content})
+			prompt, _ := json.Marshal(map[string]any{"threadKey": t.Key, "dayKey": t.DayKey, "source": b.source, "today": time.Now().UTC().Format(time.DateOnly), "people": t.Names, "contents": content})
 			ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff,
 				collectorInstructions+"\n\nReturn one JSON object only: {\"title\":\"...\",\"summary\":\"...\",\"topics\":[\"...\"],\"commitments\":[{\"text\":\"...\",\"direction\":\"mine|theirs|subordinate\",\"personEmail\":\"...\",\"personName\":\"...\",\"due\":\"YYYY-MM-DD\",\"basisMessageId\":\"...\"}]}. Never call tools in this step.", string(prompt), true)
 			if err != nil {
@@ -168,6 +168,8 @@ func (s *CommStore) failBatch(ctx context.Context, uid, id uuid.UUID, class stri
 }
 
 func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBatch, t collect.Thread, note collectedNote) (int, int, int, error) {
+	note.Title = masked(strings.TrimSpace(note.Title))
+	note.Summary = masked(strings.TrimSpace(note.Summary))
 	if len([]rune(note.Summary)) > 4000 {
 		note.Summary = string([]rune(note.Summary)[:4000])
 	}
@@ -225,7 +227,7 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			if !strings.Contains(email, "@") {
 				continue
 			}
-			pid, err := upsertPerson(ctx, tx, uid, email, "")
+			pid, err := upsertPerson(ctx, tx, uid, email, t.Names[email])
 			if err != nil {
 				return err
 			}
@@ -234,7 +236,7 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			}
 		}
 		for _, name := range note.Topics {
-			name = strings.TrimSpace(name)
+			name = clipRunes(masked(strings.TrimSpace(name)), 80)
 			if name == "" {
 				continue
 			}
@@ -248,7 +250,7 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			}
 		}
 		for _, c := range note.Commitments {
-			text := strings.TrimSpace(c.Text)
+			text := clipRunes(masked(strings.TrimSpace(c.Text)), 2000)
 			if text == "" {
 				continue
 			}
@@ -257,7 +259,11 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			}
 			var personID *uuid.UUID
 			if email := strings.ToLower(strings.TrimSpace(c.PersonEmail)); strings.Contains(email, "@") {
-				pid, err := upsertPerson(ctx, tx, uid, email, c.PersonName)
+				name := c.PersonName
+				if explicit := t.Names[email]; explicit != "" {
+					name = explicit
+				}
+				pid, err := upsertPerson(ctx, tx, uid, email, name)
 				if err != nil {
 					return err
 				}

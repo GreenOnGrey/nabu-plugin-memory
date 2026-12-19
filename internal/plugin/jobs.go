@@ -115,6 +115,13 @@ func (s *Server) dispatchJob(w http.ResponseWriter, r *http.Request, kind string
 		return s.runDigestJob(w, r, in)
 	case "memory.compact":
 		return s.runCompactJob(w, r, in)
+	case "memory.cleanup":
+		purged, err := s.comm.Purge(r.Context())
+		if err != nil {
+			return bad(http.StatusBadGateway, "cleanup: "+err.Error())
+		}
+		writeJSON(w, map[string]any{"result": "ok", "notes": purged.Notes, "people": purged.People, "topics": purged.Topics})
+		return nil
 	default:
 		return bad(http.StatusNotFound, "unknown job kind")
 	}

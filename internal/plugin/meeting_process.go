@@ -135,6 +135,8 @@ func (s *CommStore) processMeeting(ctx context.Context, uid, id uuid.UUID) {
 		fail("model", fmt.Errorf("the model answer is not a meeting summary"))
 		return
 	}
+	sum.Title = clipRunes(masked(strings.TrimSpace(sum.Title)), 300)
+	sum.Summary = masked(strings.TrimSpace(sum.Summary))
 	err = s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT status FROM comm_meetings WHERE user_id=$1 AND id=$2`, uid, id).Scan(&status); err != nil {
@@ -151,7 +153,7 @@ func (s *CommStore) processMeeting(ctx context.Context, uid, id uuid.UUID) {
 			return err
 		}
 		for _, name := range sum.Topics {
-			name = strings.TrimSpace(name)
+			name = clipRunes(masked(strings.TrimSpace(name)), 80)
 			if name == "" {
 				continue
 			}

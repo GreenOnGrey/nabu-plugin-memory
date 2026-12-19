@@ -64,14 +64,14 @@ func (s *CommStore) TagsHTTP(kind string) func(http.ResponseWriter, *http.Reques
 				sql = `SELECT p.id, COALESCE(NULLIF(p.name,''), COALESCE(p.email,'')), COALESCE(p.email,''),
 					(SELECT count(DISTINCT d.day) FROM comm_tag_days d WHERE d.user_id=p.user_id AND d.kind='person' AND d.tag_id=p.id) AS days
 					FROM comm_people p WHERE p.user_id=$1
-					AND ($2='' OR lower(COALESCE(p.name,'')) LIKE '%' || lower($2) || '%' OR lower(COALESCE(p.email,'')) LIKE '%' || lower($2) || '%')
+					AND ($2='' OR ` + foldE("COALESCE(p.name,'')") + ` LIKE '%' || ` + foldE("$2") + ` || '%' OR ` + foldE("COALESCE(p.email,'')") + ` LIKE '%' || ` + foldE("$2") + ` || '%')
 					AND ($4::uuid IS NULL OR p.id=$4) AND (NOT $5 OR COALESCE(p.email,'') <> '')
 					ORDER BY 4 DESC, 2 LIMIT $3`
 			} else {
 				sql = `SELECT p.id, p.name, '',
 					(SELECT count(DISTINCT d.day) FROM comm_tag_days d WHERE d.user_id=p.user_id AND d.kind='topic' AND d.tag_id=p.id) AS days
 					FROM comm_topics p WHERE p.user_id=$1
-					AND ($2='' OR lower(p.name) LIKE '%' || lower($2) || '%')
+					AND ($2='' OR ` + foldE("p.name") + ` LIKE '%' || ` + foldE("$2") + ` || '%')
 					AND ($4::uuid IS NULL OR p.id=$4) AND (NOT $5 OR TRUE)
 					ORDER BY 4 DESC, 2 LIMIT $3`
 			}
@@ -106,7 +106,7 @@ func upsertPerson(ctx context.Context, tx pgx.Tx, uid uuid.UUID, email, name str
 	name = normalizeName(name)
 	if name != "" {
 		var id uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=lower(replace($2,'ё','е')) AND email IS NULL LIMIT 1`, uid, name).Scan(&id)
+		err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND email IS NULL LIMIT 1`, uid, personKey(name)).Scan(&id)
 		if err == nil {
 			_, err := tx.Exec(ctx, `UPDATE comm_people SET email=$3, name=COALESCE(NULLIF(name,''), $4) WHERE user_id=$1 AND id=$2`, uid, id, email, name)
 			return id, err
@@ -127,7 +127,7 @@ func upsertPersonNamed(ctx context.Context, tx pgx.Tx, uid uuid.UUID, name strin
 		return uuid.Nil, bad(http.StatusUnprocessableEntity, "the name is required")
 	}
 	var id uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=lower(replace($2,'ё','е')) AND email IS NULL ORDER BY id LIMIT 1`, uid, name).Scan(&id)
+	err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND email IS NULL ORDER BY id LIMIT 1`, uid, personKey(name)).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -210,14 +210,15 @@ func (s *CommStore) RenameTopicHTTP(w http.ResponseWriter, r *http.Request) erro
 	}
 	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		var other uuid.UUID
-		err := tx.QueryRow(r.Context(), `SELECT id FROM comm_topics WHERE user_id=$1 AND lower(replace(name,'ё','е'))=lower(replace($2,'ё','е')) AND id<>$3 LIMIT 1`, uid, name, id).Scan(&other)
+		key := looseKey(name)
+		err := tx.QueryRow(r.Context(), `SELECT id FROM comm_topics WHERE user_id=$1 AND name_key=$2 AND id<>$3 LIMIT 1`, uid, key, id).Scan(&other)
 		if err == nil {
 			return badCode(http.StatusConflict, "topic_exists", "a topic with this name exists: merge the topics instead")
 		}
 		if err != pgx.ErrNoRows {
 			return err
 		}
-		tag, err := tx.Exec(r.Context(), `UPDATE comm_topics SET name=$3, name_key=lower(replace($3,'ё','е')) WHERE user_id=$1 AND id=$2`, uid, id, name)
+		tag, err := tx.Exec(r.Context(), `UPDATE comm_topics SET name=$3, name_key=$4 WHERE user_id=$1 AND id=$2`, uid, id, name, key)
 		if err != nil {
 			return err
 		}
@@ -365,8 +366,8 @@ func (s *CommStore) GraphHTTP(w http.ResponseWriter, r *http.Request) error {
 			if f.q != "" {
 				args = append(args, f.q)
 				qi := len(args)
-				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR lower(n.title) LIKE '%%' || lower($%d) || '%%'
-					OR lower(n.summary) LIKE '%%' || lower($%d) || '%%')`, qi, qi, qi)
+				cond += fmt.Sprintf(` AND (n.search_vector @@ plainto_tsquery('simple', $%d) OR `+foldE("n.title")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%'
+					OR `+foldE("n.summary")+` LIKE '%%' || `+foldE(fmt.Sprintf("$%d", qi))+` || '%%')`, qi)
 			}
 			days := ""
 			if f.from != nil {

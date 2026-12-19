@@ -110,16 +110,16 @@ func (s *CommStore) findTagID(ctx context.Context, tx pgx.Tx, uid uuid.UUID, kin
 	var err error
 	if kind == "person" {
 		err = tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1
-			AND (lower(COALESCE(name,''))=lower($2) OR lower(COALESCE(email,''))=lower($2)) LIMIT 1`, uid, name).Scan(&id)
+			AND (`+foldE("COALESCE(name,'')")+`=`+foldE("$2")+` OR `+foldE("COALESCE(email,'')")+`=`+foldE("$2")+`) LIMIT 1`, uid, name).Scan(&id)
 		if err == pgx.ErrNoRows {
 			err = tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1
-				AND (lower(COALESCE(name,'')) LIKE '%'||lower($2)||'%' OR lower(COALESCE(email,'')) LIKE '%'||lower($2)||'%')
+				AND (`+foldE("COALESCE(name,'')")+` LIKE '%'||`+foldE("$2")+`||'%' OR `+foldE("COALESCE(email,'')")+` LIKE '%'||`+foldE("$2")+`||'%')
 				ORDER BY id LIMIT 1`, uid, name).Scan(&id)
 		}
 	} else {
-		err = tx.QueryRow(ctx, `SELECT id FROM comm_topics WHERE user_id=$1 AND lower(name)=lower($2) LIMIT 1`, uid, name).Scan(&id)
+		err = tx.QueryRow(ctx, `SELECT id FROM comm_topics WHERE user_id=$1 AND `+foldE("name")+`=`+foldE("$2")+` LIMIT 1`, uid, name).Scan(&id)
 		if err == pgx.ErrNoRows {
-			err = tx.QueryRow(ctx, `SELECT id FROM comm_topics WHERE user_id=$1 AND lower(name) LIKE '%'||lower($2)||'%' ORDER BY id LIMIT 1`, uid, name).Scan(&id)
+			err = tx.QueryRow(ctx, `SELECT id FROM comm_topics WHERE user_id=$1 AND `+foldE("name")+` LIKE '%'||`+foldE("$2")+`||'%' ORDER BY id LIMIT 1`, uid, name).Scan(&id)
 		}
 	}
 	if err == pgx.ErrNoRows {
@@ -146,14 +146,14 @@ func (s *CommStore) mcpCommSearch(ctx context.Context, uid uuid.UUID, raw json.R
 	var out strings.Builder
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		args := []any{uid, strings.TrimSpace(in.Query), strings.TrimSpace(in.Source), in.Limit}
-		cond := ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR lower(n.title) LIKE '%'||lower($2)||'%' OR lower(n.summary) LIKE '%'||lower($2)||'%')
+		cond := ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR ` + foldE("n.title") + ` LIKE '%'||` + foldE("$2") + `||'%' OR ` + foldE("n.summary") + ` LIKE '%'||` + foldE("$2") + `||'%')
 			AND ($3='' OR n.source=$3)`
 		from := `FROM comm_notes n`
 		order := `n.last_at DESC, n.id DESC`
 		if semantic {
 			args = append(args, embModel, vectorLiteral(vec))
 			from += fmt.Sprintf(` LEFT JOIN comm_note_vectors v ON v.user_id=n.user_id AND v.note_id=n.id AND v.model=$%d`, len(args)-1)
-			cond = ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR lower(n.title) LIKE '%'||lower($2)||'%' OR lower(n.summary) LIKE '%'||lower($2)||'%' OR v.embedding IS NOT NULL)
+			cond = ` AND ($2='' OR n.search_vector @@ plainto_tsquery('simple',$2) OR ` + foldE("n.title") + ` LIKE '%'||` + foldE("$2") + `||'%' OR ` + foldE("n.summary") + ` LIKE '%'||` + foldE("$2") + `||'%' OR v.embedding IS NOT NULL)
 			AND ($3='' OR n.source=$3)`
 			order = fmt.Sprintf(`CASE WHEN $2='' THEN 0 ELSE COALESCE(v.embedding <=> $%d::halfvec, 2) END, n.last_at DESC, n.id DESC`, len(args))
 		}
@@ -409,7 +409,7 @@ func (s *CommStore) mcpCommitmentCreate(ctx context.Context, uid uuid.UUID, raw 
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return "invalid arguments", true
 	}
-	text := strings.TrimSpace(in.Text)
+	text := clipRunes(masked(strings.TrimSpace(in.Text)), 2000)
 	if text == "" {
 		return "the text is required", true
 	}

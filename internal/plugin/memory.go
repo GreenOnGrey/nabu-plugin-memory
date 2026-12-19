@@ -63,7 +63,7 @@ func (s *MemoryStore) list(ctx context.Context, uid uuid.UUID, q string, limit i
 		limit = 50
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT id, text, source, pinned, created_at, updated_at FROM memories
-		WHERE user_id=$1 AND ($2='' OR search_vector @@ plainto_tsquery('simple', $2) OR lower(text) LIKE '%' || lower($2) || '%')
+		WHERE user_id=$1 AND ($2='' OR search_vector @@ plainto_tsquery('simple', $2) OR `+foldE("text")+` LIKE '%' || `+foldE("$2")+` || '%')
 		ORDER BY updated_at DESC, id DESC LIMIT $3`, uid, strings.TrimSpace(q), limit)
 	if err != nil {
 		return nil, err

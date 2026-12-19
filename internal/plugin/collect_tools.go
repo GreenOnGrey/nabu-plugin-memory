@@ -211,8 +211,8 @@ func (s *CommStore) mcpCommNoteSave(ctx context.Context, uid uuid.UUID, raw json
 		return "invalid arguments", true
 	}
 	in.ThreadKey = strings.TrimSpace(in.ThreadKey)
-	in.Title = strings.TrimSpace(in.Title)
-	in.Summary = strings.TrimSpace(in.Summary)
+	in.Title = clipRunes(masked(strings.TrimSpace(in.Title)), 300)
+	in.Summary = masked(strings.TrimSpace(in.Summary))
 	if in.ThreadKey == "" || in.Title == "" || in.Summary == "" {
 		return "threadKey, title and summary are required", true
 	}
@@ -261,7 +261,7 @@ func (s *CommStore) mcpCommNoteSave(ctx context.Context, uid uuid.UUID, raw json
 			}
 		}
 		for _, name := range in.Topics {
-			name = strings.TrimSpace(name)
+			name = clipRunes(masked(strings.TrimSpace(name)), 80)
 			if name == "" {
 				continue
 			}
@@ -301,7 +301,7 @@ func (s *CommStore) mcpCommitmentSave(ctx context.Context, uid uuid.UUID, raw js
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return "invalid arguments", true
 	}
-	text := strings.TrimSpace(in.Text)
+	text := clipRunes(masked(strings.TrimSpace(in.Text)), 2000)
 	if text == "" {
 		return "the text is required", true
 	}

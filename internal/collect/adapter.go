@@ -49,7 +49,10 @@ type Thread struct {
 	Key          string   `json:"key"`
 	DayKey       string   `json:"dayKey,omitempty"`
 	Participants []string `json:"participants,omitempty"`
-	Messages     []Msg    `json:"messages"`
+	// Names are the display names the source gives explicitly for participants,
+	// keyed by lower-case email. No name is guessed from an address.
+	Names    map[string]string `json:"names,omitempty"`
+	Messages []Msg             `json:"messages"`
 	// Parts are more keys the agent reads for this note with the read tool:
 	// the discussions of the messages of a chat day (FTR.NAB.ADM-0001 arch §3.3).
 	Parts []string `json:"parts,omitempty"`

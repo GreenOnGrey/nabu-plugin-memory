@@ -220,6 +220,19 @@ func TestCommNotesCommitmentsTopicsAndMeetings(t *testing.T) {
 	if status != http.StatusCreated || person["email"] != "alice@example.com" || person["kind"] != "person" {
 		t.Fatalf("create person: %d %+v", status, person)
 	}
+	// FTR.NAB.MEM-0004 R1: search by part of a Cyrillic name folds case and «ё».
+	if status, _ := env.request(http.MethodPost, "/comm/people", tok, map[string]any{"name": "Паша Сухотерин"}); status != http.StatusCreated {
+		t.Fatalf("cyrillic person status %d", status)
+	}
+	status, searchPeople := env.json(http.MethodGet, "/comm/people?q=%D1%81%D1%83%D1%85%D0%BE", tok, nil)
+	if status != http.StatusOK || len(searchPeople["items"].([]any)) != 1 || searchPeople["items"].([]any)[0].(map[string]any)["label"] != "Паша Сухотерин" {
+		t.Fatalf("cyrillic person search: %d %+v", status, searchPeople)
+	}
+	cyrNote := insertNote(t, env.pool, uid, "Проект Альфа", "Обсудили запуск")
+	status, searchNotes := env.json(http.MethodGet, "/comm/notes?q=%D0%BF%D1%80%D0%BE%D0%B5%D0%BA%D1%82", tok, nil)
+	if status != http.StatusOK || len(searchNotes["items"].([]any)) != 1 || searchNotes["items"].([]any)[0].(map[string]any)["id"] != cyrNote.String() {
+		t.Fatalf("cyrillic note search: %d %+v", status, searchNotes)
+	}
 	status, people := env.json(http.MethodGet, "/comm/people?hasEmail=true", tok, nil)
 	if status != http.StatusOK || len(people["items"].([]any)) != 1 {
 		t.Fatalf("people list: %d %+v", status, people)
@@ -407,6 +420,103 @@ func TestCollectJobCreatesBatchesFromPluginAdapters(t *testing.T) {
 	}
 	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/other", tok, map[string]any{}); status != http.StatusNotFound {
 		t.Fatalf("unknown job status %d", status)
+	}
+}
+
+func TestPurgeRetentionKeepsArchivedAndOpenCommitments(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	archived := uuid.New()
+	tok := env.token(uid)
+
+	oldGone := insertNote(t, env.pool, uid, "Old gone", "expired")
+	oldKeep := insertNote(t, env.pool, uid, "Old with open commitment", "keep")
+	archivedNote := insertNote(t, env.pool, archived, "Archived old", "keep until account purge")
+	mustExec(t, env.pool, `UPDATE comm_notes SET last_at = now() - interval '13 months', first_at = now() - interval '13 months'
+		WHERE id = ANY($1)`, []uuid.UUID{oldGone, oldKeep, archivedNote})
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, note_id, text, direction, origin) VALUES ($1,$2,'still open','mine','collected')`, uid, oldKeep)
+	mustExec(t, env.pool, `INSERT INTO plugin_user_state (user_id, archived_at) VALUES ($1, now())`, archived)
+	mustExec(t, env.pool, `INSERT INTO comm_tombstones (user_id, item_id, source, thread_key, day_key, deleted_at)
+		VALUES ($1,$2,'email','t','2025-01-01', now() - interval '13 months')`, uid, uuid.New())
+	mustExec(t, env.pool, `INSERT INTO comm_batches (user_id, item_id, source, threads, status, created_at)
+		VALUES ($1,$2,'email','[]','done', now() - interval '8 days')`, uid, uuid.New())
+
+	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.cleanup", tok, map[string]any{
+		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.cleanup", "payload": map[string]any{},
+	})
+	if status != http.StatusOK || out["result"] != "ok" || out["notes"].(float64) != 1 {
+		t.Fatalf("cleanup job: %d %+v", status, out)
+	}
+	var gone, kept, keptArchived, tombstones, batches int
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE id=$1`, oldGone).Scan(&gone)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE id=$1`, oldKeep).Scan(&kept)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE id=$1`, archivedNote).Scan(&keptArchived)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_tombstones WHERE user_id=$1`, uid).Scan(&tombstones)
+	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_batches WHERE user_id=$1`, uid).Scan(&batches)
+	if gone != 0 || kept != 1 || keptArchived != 1 || tombstones != 0 || batches != 0 {
+		t.Fatalf("purge result: gone=%d kept=%d archived=%d tombstones=%d batches=%d", gone, kept, keptArchived, tombstones, batches)
+	}
+}
+
+func TestReconcileSystemJobs(t *testing.T) {
+	var mu sync.Mutex
+	var created []map[string]any
+	var getCalls int
+	ids := map[string]string{}
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/internal/v1/plugins/memory/jobs" {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := uuid.NewString()
+			ids[body["kind"].(string)] = id
+			created = append(created, body)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"` + id + `"}`))
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/internal/v1/plugins/memory/jobs/") {
+			getCalls++
+			id := strings.TrimPrefix(r.URL.Path, "/internal/v1/plugins/memory/jobs/")
+			found := false
+			for _, v := range ids {
+				if v == id {
+					found = true
+				}
+			}
+			if !found {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"code":"plugin_job_unknown","message":"job not found"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"` + id + `","state":"active"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	server := NewServer(env.cfg, env.pool)
+	server.reconcileSystemJobs(context.Background())
+	if len(created) != 3 {
+		t.Fatalf("created system jobs: %+v", created)
+	}
+	kinds := map[string]string{}
+	for _, c := range created {
+		kinds[c["kind"].(string)] = c["schedule"].(string)
+	}
+	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" {
+		t.Fatalf("system job kinds: %+v", kinds)
+	}
+	server.reconcileSystemJobs(context.Background())
+	if len(created) != 3 || getCalls != 3 {
+		t.Fatalf("second reconcile created=%d getCalls=%d", len(created), getCalls)
+	}
+	var raw string
+	if err := env.pool.QueryRow(context.Background(), `SELECT value::text FROM plugin_settings WHERE key=$1`, systemJobsKey).Scan(&raw); err != nil || !strings.Contains(raw, "memory.compact") {
+		t.Fatalf("system job ids: %q %v", raw, err)
 	}
 }
 
@@ -1274,6 +1384,29 @@ func TestMeetingProcessingTranscribesAndSummarizes(t *testing.T) {
 	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND note_id=$2 AND kind='topic'`, uid, *noteID).Scan(&topics)
 	if topics != 1 {
 		t.Fatalf("meeting topics: %d", topics)
+	}
+}
+
+func TestMCPNoteSaveMasksSecrets(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	svcTok := env.tokenScope(uid, "service")
+	mustExec(t, env.pool, `INSERT INTO comm_settings (user_id, consent_at) VALUES ($1, now())`, uid)
+	status, out := env.json(http.MethodPost, "/mcp", svcTok, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "comm_note_save", "arguments": map[string]any{
+			"threadKey": "t-mask", "dayKey": "2026-12-19", "title": "Доступ", "summary": "Пароль от стенда: Qwerty!2345, всё остальное в порядке",
+		}},
+	})
+	if status != http.StatusOK || out["result"].(map[string]any)["isError"].(bool) {
+		t.Fatalf("comm_note_save: %d %+v", status, out)
+	}
+	var summary string
+	if err := env.pool.QueryRow(context.Background(), `SELECT summary FROM comm_notes WHERE user_id=$1 AND thread_key='t-mask'`, uid).Scan(&summary); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(summary, "Qwerty!2345") || !strings.Contains(summary, Masked) {
+		t.Fatalf("secret not masked: %q", summary)
 	}
 }
 

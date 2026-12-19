@@ -108,7 +108,6 @@ export function MemoryTasksTab({ state }: { state: CommState }) {
           </TaskCard>
         )}
       </div>
-      <p className="small muted" style={{ marginTop: 14 }}>{t("comm.tasks.hint")}</p>
 
       <div className="collected">
         <div className="grow"><b>{t("comm.tasks.collected")}</b>
