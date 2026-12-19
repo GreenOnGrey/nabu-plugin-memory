@@ -99,7 +99,7 @@ func (s *Server) Handler() http.Handler {
 	r.Get("/plugin/manifest", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.cfg.Manifest()) })
 	r.Group(func(r chi.Router) {
 		r.Use(authenticate(s.cfg))
-		r.Post("/mcp", func(w http.ResponseWriter, r *http.Request) { handleMCP(w, r, s.store) })
+		r.Post("/mcp", func(w http.ResponseWriter, r *http.Request) { handleMCP(w, r, s.store, s.comm) })
 		r.Get("/memories", handle(s.store.ListHTTP))
 		r.Post("/memories", handle(s.store.AddHTTP))
 		r.Patch("/memories/{id}", handle(s.store.UpdateHTTP))
@@ -226,7 +226,7 @@ func handle(fn func(http.ResponseWriter, *http.Request) error) http.HandlerFunc 
 }
 
 // handleMCP serves the memory_save, memory_search and memory_delete tools.
-func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore) {
+func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm *CommStore) {
 	var req struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
@@ -243,18 +243,33 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore) {
 	case "initialize":
 		result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{"listChanged": false}}, "serverInfo": map[string]any{"name": "nabu-plugin-memory", "version": "1.0.0"}}
 	case "tools/list":
-		result = map[string]any{"tools": []map[string]any{
+		tools := []map[string]any{
 			{"name": "memory_save", "description": "Save a durable fact or preference of the user to long-term memory.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}, "pinned": map[string]any{"type": "boolean"}}, "required": []string{"text"}}},
 			{"name": "memory_search", "description": "Search the user's long-term memory by words.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}}},
 			{"name": "memory_delete", "description": "Delete a record of the user's memory by id.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}, "required": []string{"id"}}},
-		}}
+		}
+		if comm != nil && comm.Consented(r.Context(), uid) {
+			tools = append(tools, commToolDefs()...)
+		}
+		result = map[string]any{"tools": tools}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
-		text, isErr := store.MCPCall(r.Context(), uid, p.Name, p.Arguments)
+		var text string
+		var isErr bool
+		switch p.Name {
+		case "comm_search", "commitment_list", "commitment_update", "commitment_create":
+			if comm == nil {
+				text, isErr = "the communications memory is unavailable", true
+			} else {
+				text, isErr = comm.MCPCall(r.Context(), uid, p.Name, p.Arguments)
+			}
+		default:
+			text, isErr = store.MCPCall(r.Context(), uid, p.Name, p.Arguments)
+		}
 		result = map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "isError": isErr}
 	default:
 		writeJSON(w, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
