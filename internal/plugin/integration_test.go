@@ -875,4 +875,19 @@ func TestSemanticSearchUsesCoreEmbeddings(t *testing.T) {
 	if status, _ := env.request(http.MethodGet, "/comm/notes?q=zzz-no-such-word", tok, nil); status != http.StatusOK {
 		t.Fatalf("empty semantic query status %d", status)
 	}
+	// The MCP comm_search uses the same semantic ranking.
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	status, out = env.json(http.MethodPost, "/mcp", tok, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "comm_search", "arguments": map[string]any{"query": "semantic query"}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("mcp comm_search status %d", status)
+	}
+	text := out["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if strings.Index(text, "## Beta day") < 0 || strings.Index(text, "## Beta day") > strings.Index(text, "## Alpha day") {
+		t.Fatalf("mcp semantic ranking: %q", text)
+	}
 }
