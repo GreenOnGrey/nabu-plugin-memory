@@ -134,10 +134,14 @@ func (c Config) JWKS() string {
 	if c.JWKSURL != "" {
 		return c.JWKSURL
 	}
-	if c.CoreURL == "" {
+	base := c.PublicAPIURL
+	if base == "" {
+		base = c.CoreURL
+	}
+	if base == "" {
 		return ""
 	}
-	return strings.TrimRight(c.CoreURL, "/") + "/.well-known/jwks.json"
+	return strings.TrimRight(base, "/") + "/.well-known/jwks.json"
 }
 
 func bearer(r *http.Request) string {

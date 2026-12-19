@@ -25,7 +25,8 @@ func LoadConfig() Config {
 		addr = ":8080"
 	}
 	return Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: addr, Version: os.Getenv("PLUGIN_VERSION"),
-		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/"), JWKSURL: os.Getenv("NABU_JWKS_URL")}
+		CoreURL: strings.TrimRight(os.Getenv("NABU_CORE_URL"), "/"), JWKSURL: os.Getenv("NABU_JWKS_URL"),
+		PublicAPIURL: strings.TrimRight(os.Getenv("NABU_PUBLIC_API_URL"), "/")}
 }
 
 // Manifest is served at GET /plugin/manifest (FTR.NAB.PLG-0001 tech §3).
