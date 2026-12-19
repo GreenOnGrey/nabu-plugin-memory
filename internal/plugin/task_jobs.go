@@ -144,6 +144,7 @@ func (s *CommStore) syncTaskJob(ctx context.Context, uid uuid.UUID, task *memory
 			"schedule": schedule, "state": "active", "payload": payload,
 		})
 		if err == nil && status < 400 {
+			s.storeTaskJob(ctx, uid, task.Kind, *jobID)
 			return jobID
 		}
 		if err == nil && status != http.StatusNotFound {
@@ -165,13 +166,17 @@ func (s *CommStore) syncTaskJob(ctx context.Context, uid uuid.UUID, task *memory
 		slog.WarnContext(ctx, "memory task job create answer", "task", task.Kind, "body", string(raw))
 		return jobID
 	}
+	s.storeTaskJob(ctx, uid, task.Kind, out.ID)
+	return &out.ID
+}
+
+func (s *CommStore) storeTaskJob(ctx context.Context, uid uuid.UUID, kind string, jobID uuid.UUID) {
 	if err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE memory_tasks SET job_id=$3 WHERE user_id=$1 AND kind=$2`, uid, task.Kind, out.ID)
+		_, err := tx.Exec(ctx, `UPDATE memory_tasks SET job_id=$3, task_id=COALESCE(task_id,$3) WHERE user_id=$1 AND kind=$2`, uid, kind, jobID)
 		return err
 	}); err != nil {
-		slog.WarnContext(ctx, "memory task job id store", "task", task.Kind, "err", err)
+		slog.WarnContext(ctx, "memory task job id store", "task", kind, "err", err)
 	}
-	return &out.ID
 }
 
 // reconcileTaskJobs creates the core plugin_jobs entries for active memory

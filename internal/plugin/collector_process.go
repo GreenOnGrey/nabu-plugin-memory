@@ -63,24 +63,24 @@ func (s *CommStore) queuedBatches(ctx context.Context, uid uuid.UUID, limit int)
 // processQueuedCollection processes prepared batches with the collector
 // instructions and the core model gateway, writing notes and commitments into
 // the plugin database through the same rules as the plugin MCP tools.
-func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, limit int) (notes, commitments int, err error) {
+func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, limit int) (notes, commitments, messages int, err error) {
 	if s.CoreURL == "" || s.Secret == "" {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 	settings, err := (&MemoryStore{Pool: s.Pool}).commSettings(ctx)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	choice := settings.CompactModel
 	if choice == nil {
 		choice = settings.Model
 	}
 	if choice == nil {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 	batches, err := s.queuedBatches(ctx, uid, limit)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	for _, b := range batches {
 		if err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
@@ -88,7 +88,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				WHERE user_id=$1 AND id=$2 AND status='queued'`, uid, b.id)
 			return err
 		}); err != nil {
-			return notes, commitments, err
+			return notes, commitments, messages, err
 		}
 		ad, ok := adapterForSource(b.source)
 		if !ok {
@@ -128,18 +128,19 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				failed = "model"
 				break
 			}
-			n, c, err := s.saveCollected(ctx, uid, b, t, note)
+			n, c, m, err := s.saveCollected(ctx, uid, b, t, note)
 			if err != nil {
 				failed = "storage"
 				break
 			}
 			notes += n
 			commitments += c
+			messages += m
 		}
 		if err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 			return addUsageCollectRun(ctx, tx, uid, batchCost)
 		}); err != nil {
-			return notes, commitments, err
+			return notes, commitments, messages, err
 		}
 		if failed != "" {
 			s.failBatch(ctx, uid, b.id, failed)
@@ -153,10 +154,10 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				WHERE user_id=$1 AND item_id=$2 AND source=$3`, uid, b.itemID, b.source)
 			return err
 		}); err != nil {
-			return notes, commitments, err
+			return notes, commitments, messages, err
 		}
 	}
-	return notes, commitments, nil
+	return notes, commitments, messages, nil
 }
 
 func (s *CommStore) failBatch(ctx context.Context, uid, id uuid.UUID, class string) {
@@ -166,15 +167,14 @@ func (s *CommStore) failBatch(ctx context.Context, uid, id uuid.UUID, class stri
 	})
 }
 
-func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBatch, t collect.Thread, note collectedNote) (int, int, error) {
+func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBatch, t collect.Thread, note collectedNote) (int, int, int, error) {
 	if len([]rune(note.Summary)) > 4000 {
 		note.Summary = string([]rune(note.Summary)[:4000])
 	}
-	notes, commitments := 0, 0
+	notes, commitments, messages := 0, 0, 0
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		var noteID uuid.UUID
 		var created bool
-		newMessages := 0
 		err := tx.QueryRow(ctx, `SELECT id FROM comm_notes WHERE user_id=$1 AND item_id=$2 AND source=$3 AND thread_key=$4 AND day_key=$5 FOR UPDATE`,
 			uid, b.itemID, b.source, t.Key, t.DayKey).Scan(&noteID)
 		if err == pgx.ErrNoRows {
@@ -218,7 +218,7 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			if err != nil {
 				return err
 			}
-			newMessages += int(tag.RowsAffected())
+			messages += int(tag.RowsAffected())
 		}
 		for _, email := range t.Participants {
 			email = strings.ToLower(strings.TrimSpace(email))
@@ -293,12 +293,12 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 				return err
 			}
 		}
-		if err := addUsageSourceMessages(ctx, tx, uid, b.itemID, b.source, newMessages); err != nil {
+		if err := addUsageSourceMessages(ctx, tx, uid, b.itemID, b.source, messages); err != nil {
 			return err
 		}
 		return nil
 	})
-	return notes, commitments, err
+	return notes, commitments, messages, err
 }
 
 var _ = fmt.Sprintf

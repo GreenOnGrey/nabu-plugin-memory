@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { api, ApiError, qs, request } from "../../api/client";
 import { keys } from "../../api/queries";
 import type { CollectSettings, CommState, CommTag, DigestSettings, List, MemoryTask, MyChannel, Subordinate } from "../../api/types";
@@ -29,7 +30,11 @@ export function MemoryTasksTab({ state }: { state: CommState }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
-  const tasks = useQuery({ queryKey: keys.memoryTasks, queryFn: () => api.get<{ items: MemoryTask[] }>("/api/v1/memory-tasks") });
+  const tasks = useQuery({
+    queryKey: keys.memoryTasks,
+    queryFn: () => api.get<{ items: MemoryTask[] }>("/api/v1/memory-tasks"),
+    refetchInterval: 30_000,
+  });
   // FTR.NAB.CMN-0003 design §3.1: a digest goes to the site or to a channel the user may use — the groups decide it
   const myChannels = useQuery({ queryKey: keys.channels, queryFn: () => api.get<{ items: MyChannel[] }>("/api/v1/channels") });
   const [wizard, setWizard] = useState(false);
@@ -141,8 +146,36 @@ function TaskCard({ task, icon, title, text, busy, onToggle, children }: {
       )}
       {children}
       {task.enabled && task.nextRunAt && <div className="kvrow"><span className="muted">{t("tasks.cols.next")}</span><span>{dateTime(task.nextRunAt, lng)}</span></div>}
+      <div className="kvrow top">
+        <span className="muted">{t("tasks.cols.last", { defaultValue: "Last run" })}</span>
+        {task.lastRun ? (
+          <span>
+            <span className={task.lastRun.status === "succeeded" ? "ok-t" : task.lastRun.status === "failed" ? "err-t" : "muted"}>
+              {t(`tasks.run.${task.lastRun.status}`, { defaultValue: task.lastRun.status })}
+            </span>
+            <span className="small muted"> · {dateTime(task.lastRun.at, lng)}</span>
+            {(task.lastRun.error || task.lastRun.summary) && (
+              <div className="small muted">{task.lastRun.error ?? runSummary(t, task.lastRun.summary)}</div>
+            )}
+          </span>
+        ) : <span className="muted">—</span>}
+      </div>
     </section>
   );
+}
+
+function runSummary(t: TFunction, s: string | null): string | null {
+  if (!s) return null;
+  if (s === "rate_limited") return t("tasks.memory.rateLimited");
+  if (s === "busy") return t("tasks.memory.busy");
+  const collect = /^messages:(\d+) notes:(\d+)$/.exec(s);
+  if (collect) return t("tasks.memory.collected", { messages: Number(collect[1]), notes: Number(collect[2]) });
+  const items = /^items:(\d+)$/.exec(s);
+  if (items) return t("tasks.memory.items", { count: Number(items[1]) });
+  if (s === "nothing_to_remind") return t("tasks.memory.nothing");
+  if (s === "new:0" || s === "no_sources") return t("tasks.memory.nothingNew");
+  if (s.startsWith("paused:")) return t(`comm.tasks.paused.${s.slice(7)}`, { defaultValue: s });
+  return s;
 }
 
 function DigestFields({ value, myChannels, disabled, onChange }: {
