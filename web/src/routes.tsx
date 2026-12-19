@@ -21,5 +21,5 @@ export default function Routes({ admin }: PluginHostContext) {
     void loadRuntimeConfig().finally(() => setReady(true));
   }, []);
   if (!ready) return null;
-  return <main className={admin ? "main" : "nbody"}>{admin ? <CommAdmin /> : <MemoryPage />}</main>;
+  return admin ? <CommAdmin /> : <MemoryPage />;
 }
