@@ -71,6 +71,88 @@ func Run(ctx context.Context, sourceDSN, targetDSN string) error {
 	return nil
 }
 
+// TableReport is the result of comparing one source table with the plugin
+// database and its migration ledger.
+type TableReport struct {
+	Table          string `json:"table"`
+	Status         string `json:"status"` // verified | absent_in_source
+	SourceRows     int64  `json:"sourceRows"`
+	TargetRows     int64  `json:"targetRows"`
+	SourceChecksum string `json:"sourceChecksum"`
+	TargetChecksum string `json:"targetChecksum"`
+	LedgerRows     int64  `json:"ledgerRows"`
+	LedgerChecksum string `json:"ledgerChecksum"`
+}
+
+// Verify compares every table of the source (the frozen core backup) with the
+// plugin database and the migration ledger. It is the gate before old tables
+// are removed and before the plugin is enabled on a fresh cutover: every table
+// present in the source must be in the ledger and match the target by row
+// count and checksum. Tables absent in the source are reported as skipped.
+func Verify(ctx context.Context, sourceDSN, targetDSN string) ([]TableReport, error) {
+	if sourceDSN == "" || targetDSN == "" {
+		return nil, fmt.Errorf("source and target database URLs are required")
+	}
+	src, err := pgx.Connect(ctx, sourceDSN)
+	if err != nil {
+		return nil, fmt.Errorf("source: %w", err)
+	}
+	defer src.Close(ctx)
+	if _, err := src.Exec(ctx, `SET default_transaction_read_only = on`); err != nil {
+		return nil, fmt.Errorf("source read-only: %w", err)
+	}
+	dst, err := pgx.Connect(ctx, targetDSN)
+	if err != nil {
+		return nil, fmt.Errorf("target: %w", err)
+	}
+	defer dst.Close(ctx)
+	reports := make([]TableReport, 0, len(Tables))
+	var problems []string
+	for _, table := range Tables {
+		exists, err := tableExists(ctx, src, table)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			reports = append(reports, TableReport{Table: table, Status: "absent_in_source"})
+			continue
+		}
+		r := TableReport{Table: table, Status: "verified"}
+		if r.SourceRows, r.SourceChecksum, err = checksum(ctx, src, table, "md5(t::text)"); err != nil {
+			return nil, fmt.Errorf("%s source checksum: %w", table, err)
+		}
+		if r.TargetRows, r.TargetChecksum, err = checksum(ctx, dst, table, "md5(t::text)"); err != nil {
+			r.Status = "missing_in_target"
+			problems = append(problems, fmt.Sprintf("%s: target checksum failed: %v", table, err))
+			reports = append(reports, r)
+			continue
+		}
+		err = dst.QueryRow(ctx, `SELECT rows, checksum FROM memory_migration_ledger WHERE table_name=$1`, table).Scan(&r.LedgerRows, &r.LedgerChecksum)
+		if err == pgx.ErrNoRows {
+			r.Status = "not_in_ledger"
+			problems = append(problems, fmt.Sprintf("%s: no migration ledger row", table))
+			reports = append(reports, r)
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s ledger: %w", table, err)
+		}
+		if r.SourceRows != r.TargetRows || r.SourceChecksum != r.TargetChecksum {
+			r.Status = "target_mismatch"
+			problems = append(problems, fmt.Sprintf("%s: source %d/%s, target %d/%s", table, r.SourceRows, r.SourceChecksum, r.TargetRows, r.TargetChecksum))
+		}
+		if r.LedgerRows != r.SourceRows || r.LedgerChecksum != r.SourceChecksum {
+			r.Status = "ledger_mismatch"
+			problems = append(problems, fmt.Sprintf("%s: source %d/%s, ledger %d/%s", table, r.SourceRows, r.SourceChecksum, r.LedgerRows, r.LedgerChecksum))
+		}
+		reports = append(reports, r)
+	}
+	if len(problems) > 0 {
+		return reports, fmt.Errorf("data verification failed: %s", strings.Join(problems, "; "))
+	}
+	return reports, nil
+}
+
 func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 	exists, err := tableExists(ctx, src, table)
 	if err != nil {

@@ -454,3 +454,65 @@ func TestAdminUsageAndSources(t *testing.T) {
 		t.Fatalf("source patch status %d", status)
 	}
 }
+
+func TestEmbedJobUsesCoreModelGateway(t *testing.T) {
+	var calls int
+	var gotPath, gotAuth string
+	var gotBody map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"embeddings":[[0.1,0.2,0.3]],"model":"emb-v1","usage":{"promptTokens":5},"costUsd":0.0001}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	job := func() (int, map[string]any) {
+		return env.json(http.MethodPost, "/internal/v1/jobs/memory.embed", tok, map[string]any{
+			"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.embed", "payload": map[string]any{"limit": 10},
+		})
+	}
+	// No embeddings model configured: the job succeeds without calling the gateway.
+	status, out := job()
+	if status != http.StatusOK || out["skipped"] != "embeddings_not_configured" || calls != 0 {
+		t.Fatalf("unconfigured embed job: %d %+v calls=%d", status, out, calls)
+	}
+	status, _ = env.json(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"embeddings": map[string]any{"connectionId": "conn-1", "model": "emb-v1"}, "thinkingOff": true,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("settings status %d", status)
+	}
+	noteID := insertNote(t, env.pool, uid, "Project alpha", "alpha summary")
+	status, out = job()
+	if status != http.StatusOK || out["result"] != "ok" || out["embedded"].(float64) != 1 || out["model"] != "emb-v1" {
+		t.Fatalf("embed job: %d %+v", status, out)
+	}
+	if calls != 1 || gotPath != "/internal/v1/plugins/memory/models/embeddings" || gotAuth != "Bearer secret" {
+		t.Fatalf("core call: calls=%d path=%q auth=%q", calls, gotPath, gotAuth)
+	}
+	if gotBody["connectionId"] != "conn-1" || gotBody["model"] != "emb-v1" || gotBody["thinkingOff"] != true {
+		t.Fatalf("core body: %+v", gotBody)
+	}
+	input := gotBody["input"].([]any)
+	if len(input) != 1 || !strings.Contains(input[0].(string), "Project alpha") {
+		t.Fatalf("embedding input: %+v", input)
+	}
+	var model string
+	var dims int
+	if err := env.pool.QueryRow(context.Background(), `SELECT model, vector_dims(embedding) FROM comm_note_vectors WHERE user_id=$1 AND note_id=$2`, uid, noteID).Scan(&model, &dims); err != nil {
+		t.Fatalf("stored vector: %v", err)
+	}
+	if model != "emb-v1" || dims != 3 {
+		t.Fatalf("stored vector: model=%q dims=%d", model, dims)
+	}
+	// The vector is current: the next run does not call the model again.
+	status, out = job()
+	if status != http.StatusOK || out["embedded"].(float64) != 0 || calls != 1 {
+		t.Fatalf("second embed job: %d %+v calls=%d", status, out, calls)
+	}
+}

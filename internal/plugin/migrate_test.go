@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -94,6 +95,40 @@ func TestMigrateDataCopiesTablesWithLedger(t *testing.T) {
 	var text string
 	if err := pool.QueryRow(ctx, `SELECT text FROM memories WHERE id='11111111-1111-1111-1111-111111111111'`).Scan(&text); err != nil || text != "migrated fact" {
 		t.Fatalf("copied row: %q %v", text, err)
+	}
+	reports, err := migrate.Verify(ctx, sourceURL.String(), dsn)
+	if err != nil {
+		t.Fatalf("Verify after migration: %v", err)
+	}
+	verified := map[string]migrate.TableReport{}
+	for _, r := range reports {
+		verified[r.Table] = r
+	}
+	if verified["memories"].Status != "verified" || verified["memories"].TargetRows != 2 || verified["memories"].SourceChecksum != verified["memories"].TargetChecksum {
+		t.Fatalf("memories report: %+v", verified["memories"])
+	}
+	if verified["comm_settings"].Status != "verified" || verified["comm_settings"].TargetRows != 1 {
+		t.Fatalf("comm_settings report: %+v", verified["comm_settings"])
+	}
+	if verified["comm_meetings"].Status != "absent_in_source" {
+		t.Fatalf("absent table report: %+v", verified["comm_meetings"])
+	}
+	// A mismatch between source and target must fail verification.
+	if _, err := pool.Exec(ctx, `UPDATE memories SET text='corrupted' WHERE id='11111111-1111-1111-1111-111111111111'`); err != nil {
+		t.Fatal(err)
+	}
+	badReports, err := migrate.Verify(ctx, sourceURL.String(), dsn)
+	if err == nil || !strings.Contains(err.Error(), "memories") {
+		t.Fatalf("Verify with corrupted target: %v", err)
+	}
+	badStatus := ""
+	for _, r := range badReports {
+		if r.Table == "memories" {
+			badStatus = r.Status
+		}
+	}
+	if badStatus != "target_mismatch" {
+		t.Fatalf("corrupted table status: %q", badStatus)
 	}
 	// Idempotent second run: ledger matches and no rows are duplicated.
 	if err := migrate.Run(ctx, sourceURL.String(), dsn); err != nil {

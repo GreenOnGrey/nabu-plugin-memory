@@ -12,6 +12,12 @@ Implemented in this repository:
 - scheduled job entry for `memory.collect` (calls core service agent `memory-collector` through `agent-runs`);
 - user lifecycle events (`user.archived`, `user.restored`, `user.purged`) with data preservation on archive;
 - database schema migrations and the idempotent `migrate-data` job with checksum ledger;
+- `verify-data` mode that compares every source memory table with the plugin database and the migration ledger (the gate before removing the old core tables/routes and before enabling the plugin on a fresh cutover);
+- `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - React Module Federation remote served under `/plugins/memory/ui/`.
 
 Checks: `go test ./...` (integration tests use `TEST_DATABASE_URL` with pgvector), and `cd web && npm ci && npm run lint && npm test && npm run build`.
+
+## Data cutover gate
+
+Before stage 4 removes the old memory tables/routes from `nabu-core`, run `verify-data` against the production source backup and the plugin database while `api`/`worker` are paused (or immediately after the cutover job, before new writes). It reports every table (`verified`, `absent_in_source`, `missing_in_target`, `not_in_ledger`, `target_mismatch`, `ledger_mismatch`) and exits non-zero on any mismatch. The old tables and routes must not be dropped until every source table is `verified` and the data is confirmed on prod.
