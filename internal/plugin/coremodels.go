@@ -79,3 +79,50 @@ func vectorLiteral(v []float32) string {
 	b.WriteByte(']')
 	return b.String()
 }
+
+type chatAnswer struct {
+	Text    string  `json:"text"`
+	CostUSD float64 `json:"costUsd"`
+}
+
+// coreChat calls the core model gateway (FTR.NAB.MEM-0004 tech §3.5): the
+// provider key stays in the core; the plugin receives the answer and cost.
+func coreChat(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, system, user string, jsonMode bool) (*chatAnswer, error) {
+	if coreURL == "" {
+		return nil, bad(http.StatusServiceUnavailable, "NABU_CORE_URL is not configured")
+	}
+	if secret == "" {
+		return nil, bad(http.StatusServiceUnavailable, "PLUGIN_SECRET is not configured")
+	}
+	body, _ := json.Marshal(map[string]any{
+		"connectionId": connectionID,
+		"model":        model,
+		"thinkingOff":  thinkingOff,
+		"system":       system,
+		"user":         user,
+		"json":         jsonMode,
+	})
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(coreURL, "/")+"/internal/v1/plugins/memory/models/chat", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+secret)
+	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+	if err != nil {
+		return nil, bad(http.StatusBadGateway, "core model gateway: "+err.Error())
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 400 {
+		return nil, bad(http.StatusBadGateway, fmt.Sprintf("core model gateway returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+	}
+	var out chatAnswer
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, bad(http.StatusBadGateway, "core model gateway answer is not JSON")
+	}
+	return &out, nil
+}
