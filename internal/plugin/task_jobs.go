@@ -206,7 +206,7 @@ func (s *CommStore) jobInError(ctx context.Context, jobID uuid.UUID) bool {
 // tasks that have no job yet, e.g. tasks imported by the data migration
 // (FTR.NAB.MEM-0004 R3, R6), and reactivates an active task's job stopped in
 // the error state. It runs at startup and periodically; while the core API is
-// down (during cutover it is scaled to zero and the plugin starts first) the
+// down (when the plugin starts before the core) the
 // next tick retries.
 func (s *Server) reconcileTaskJobs(ctx context.Context) {
 	if s.cfg.CoreURL == "" || s.cfg.Secret == "" {

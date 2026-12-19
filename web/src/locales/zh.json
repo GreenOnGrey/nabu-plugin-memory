@@ -1,0 +1,523 @@
+{
+  "comm": {
+    "lead": "助手了解的关于您和您工作往来的信息",
+    "tabs": {
+      "facts": "事实",
+      "comm": "沟通",
+      "commitments": "约定",
+      "tasks": "记忆任务"
+    },
+    "people": "人员",
+    "topics": "主题",
+    "person": "人员",
+    "topic": "主题",
+    "notes": "笔记",
+    "source": "来源",
+    "sourceFilter": "来源",
+    "sources": {
+      "gmail": "Gmail",
+      "vkmail": "VK WorkMail",
+      "vkteams": "VK Teams",
+      "mail": "邮件",
+      "meeting": "会议"
+    },
+    "search": "搜索笔记",
+    "retry": "重试",
+    "removeFilter": "移除筛选",
+    "resetFilters": "重置筛选",
+    "notFound": "没有符合筛选的笔记",
+    "empty": "暂无笔记",
+    "emptyHint": "下次收集后会出现笔记。",
+    "count": "{count, plural, other {# 条笔记}}",
+    "period": {
+      "label": "时间段",
+      "all": "全部时间",
+      "days": "{count, plural, other {# 天}}"
+    },
+    "view": {
+      "label": "视图",
+      "table": "表格",
+      "graph": "图谱"
+    },
+    "cols": {
+      "when": "时间",
+      "source": "来源",
+      "summary": "摘要",
+      "open": "未完成",
+      "openTitle": "未完成的约定",
+      "volume": "体量"
+    },
+    "invite": {
+      "title": "您的工作往来将显示在这里",
+      "text": "Nabu 会收集邮件和消息，并提取人员、主题和约定。",
+      "action": "开启收集"
+    },
+    "banner": {
+      "backfill": "正在收集历史：已处理 {done}/{total} 个会话。笔记会陆续出现。",
+      "paused": "收集已暂停：",
+      "access": "无法访问来源。重新连接后收集会自动恢复。",
+      "budget": "本月额度已用完。下月恢复；摘要仍会发送。",
+      "byUser": "请在“任务”中恢复。",
+      "off": "{days, plural, other {收集已关闭。已收集的内容在最后一条消息后保留 # 天，您和助手仍可使用。}}"
+    },
+    "graph": {
+      "aria": "人员与主题关系图",
+      "node": "{count, plural, other {{label}，# 条笔记}}",
+      "shown": "显示 {nodes}/{totalNodes} 个节点，{edges}/{totalEdges} 条连接",
+      "few": "关联还太少",
+      "linked": "关联",
+      "panel": "所选项的笔记",
+      "showAll": "{count, plural, other {在表格中显示全部 # 条}}",
+      "minLinks": "{count, plural, other {显示至少 # 个关联}}",
+      "notShown": "未显示该节点：连接太少",
+      "nodeDays": "{label}，交流 {count} 天"
+    },
+    "note": {
+      "aria": "笔记",
+      "title": "标题",
+      "tags": "人员和主题",
+      "removeTag": "移除标签",
+      "addTopic": "添加主题",
+      "addPerson": "添加人员",
+      "addPersonByEmail": "添加 {email}",
+      "messages": "{count, plural, other {# 条消息}}",
+      "editHint": "您编辑后，收集器不再改写文本：新内容会作为单独区块追加在下方。",
+      "appended": "收集时追加",
+      "sources": "来源",
+      "open": "打开",
+      "more": "{count, plural, other {另外 # 条}}",
+      "deleteTitle": "删除笔记？",
+      "deleteText": "笔记及其约定将被删除。此会话不会再被收集。",
+      "compacted": "由 {count} 条记录压缩 · {date}",
+      "openThread": "打开会话",
+      "openChat": "打开聊天",
+      "allMessages": "所有消息（{count}）",
+      "openSource": "在来源中打开",
+      "prev": "上一条记录",
+      "next": "下一条记录"
+    },
+    "cm": {
+      "mine": "我需完成",
+      "theirs": "对方需完成",
+      "close": "标记为已完成",
+      "reopen": "恢复为未完成",
+      "cancel": "取消",
+      "cancelled": "已取消",
+      "auto": "已自动关闭",
+      "byAgent": "由助手关闭",
+      "due": "期限",
+      "changeDue": "更改期限",
+      "noDue": "无期限",
+      "empty": "没有未完成的约定",
+      "emptyClosed": "没有已关闭的约定",
+      "filter": {
+        "all": "全部",
+        "mine": "我需完成",
+        "theirs": "对方需完成",
+        "open": "未完成",
+        "closed": "已关闭",
+        "subordinate": "下属应付"
+      },
+      "group": {
+        "overdue": "已逾期",
+        "today": "今天",
+        "week": "本周",
+        "later": "之后",
+        "undated": "无期限",
+        "closed": "已关闭"
+      },
+      "fromChat": "来自聊天",
+      "openChat": "打开对话",
+      "subordinate": "下属应付",
+      "emptySubordinate": "没有下属的未完成约定",
+      "fromMeeting": "来自会议",
+      "moment": "录音位置"
+    },
+    "digest": {
+      "day": "今天别忘了",
+      "week": "本周别忘了",
+      "count": "{count, plural, other {# 项约定}}",
+      "late": "{count, plural, other {# 项已逾期}}"
+    },
+    "wizard": {
+      "title": "开启沟通收集",
+      "next": "下一步",
+      "enable": "开启",
+      "steps": {
+        "consent": "1. 同意",
+        "sources": "2. 来源",
+        "schedule": "3. 时间表"
+      },
+      "read": {
+        "title": "读取的内容。",
+        "text": "您收到和发出的邮件，以及您发言或被提及的聊天。"
+      },
+      "stored": {
+        "title": "保存的内容。",
+        "text": "摘要、参与者、主题和消息链接。不保存消息原文。"
+      },
+      "seen": {
+        "title": "谁能看到。",
+        "text": "只有您和您的助手。管理员看不到内容。"
+      },
+      "remove": {
+        "title": "如何删除。",
+        "text": "随时可在“记忆”中删除任一笔记或全部内容。"
+      },
+      "agree": "我了解 Nabu 将读取我的工作往来，并表示同意",
+      "history": "开启后会收集最近 30 天的往来。",
+      "digests": "摘要",
+      "digestDay": "每日摘要 — 工作日 9:00",
+      "digestWeek": "每周摘要 — 周一 9:00",
+      "digestHint": "之后可以更改摘要的渠道和时间。"
+    },
+    "tasks": {
+      "hint": "已开启的任务会显示在“任务”中并标记为“记忆”。它们不计入活动任务上限。",
+      "collect": {
+        "title": "沟通收集",
+        "text": "读取新邮件和消息，保存笔记和约定。",
+        "noSource": "请先连接一个沟通来源。",
+        "budget": "本月额度",
+        "budgetUsed": "已用 {pct}%"
+      },
+      "day": {
+        "title": "每日摘要",
+        "text": "今天按约定要做的事。"
+      },
+      "week": {
+        "title": "每周摘要",
+        "text": "本周要做的事，包括无期限的约定。"
+      },
+      "sources": "来源",
+      "notConnected": "未连接",
+      "channelUnavailable": "不可用",
+      "interval": "频率",
+      "intervals": {
+        "15m": "每 15 分钟",
+        "1h": "每小时",
+        "4h": "每 4 小时",
+        "1d": "每天一次"
+      },
+      "hours": "时段",
+      "roundTheClock": "全天（否则 8:00–20:00）",
+      "exclusions": "不收集",
+      "exclusionKind": "排除类型",
+      "exclusionKinds": {
+        "senders": "发件人",
+        "folders": "文件夹",
+        "chats": "聊天"
+      },
+      "exclusionHint": {
+        "senders": "hr@company.com",
+        "folders": "标签或文件夹的标识",
+        "chats": "聊天的标识"
+      },
+      "addExclusion": "添加排除项",
+      "neverCollected": "群发邮件和自动邮件从不收集。",
+      "days": "日期",
+      "weekday": "星期",
+      "time": "时间",
+      "dayShort": {
+        "1": "一",
+        "2": "二",
+        "3": "三",
+        "4": "四",
+        "5": "五",
+        "6": "六",
+        "7": "日"
+      },
+      "paused": {
+        "user": "已暂停。请在“任务”中恢复。",
+        "source_access": "已暂停：无法访问来源。",
+        "budget": "已暂停：本月额度已用完。",
+        "archived": "已暂停：账户曾被归档。",
+        "failed": "多次失败后已暂停。原因见“任务”。"
+      },
+      "collected": "已收集",
+      "collectedText": "记录：{notes}，未完成约定：{commitments} · 保存 {months} 个月",
+      "deleteAll": "删除已收集的内容",
+      "deleteAllTitle": "删除全部已收集的内容？",
+      "deleteAllText": "将删除笔记（{notes}）、约定（{commitments}）、人员和主题，并关闭记忆任务。记忆中的事实会保留。",
+      "muted": {
+        "title": "已静音的群组不收集",
+        "search": "已静音群组的名称",
+        "included": "虽已静音仍收集",
+        "none": "未找到已静音的群组",
+        "error": "无法读取群组列表：请重新连接 VK WorkSpace"
+      },
+      "lastCompact": "上次压缩：{date}",
+      "noCompact": "尚未压缩",
+      "subordinates": {
+        "title": "下属的约定",
+        "switch": "收集下属的约定",
+        "empty": "尚未选择任何人。名单来自您的通信。",
+        "hint": "名单来自您的通信。最多 20 人；需要 email。",
+        "limit": "最多 20 人。",
+        "none": "通信中还没有带 email 的人；收集后会出现。",
+        "add": "添加下属：姓名或 email",
+        "needsEmail": "需要 email",
+        "remove": "移除下属"
+      }
+    },
+    "level": {
+      "day": "日",
+      "week": "周",
+      "month": "月",
+      "thread": "会话",
+      "meeting": "会议"
+    },
+    "days": "{count} 天",
+    "filterPersonTopic": "人物或主题",
+    "meetings": {
+      "upload": "上传会议",
+      "uploadTitle": "上传会议",
+      "uploadAction": "上传",
+      "chooseFile": "将音频拖到此处或选择文件",
+      "limits": "mp3、m4a、wav、ogg、opus · 最长 {maxHours} 小时，最大 {maxMb} MB",
+      "hint": "录音会发送给识别器和模型。转写不会保存；摘要和约定会留在记忆中。",
+      "field": {
+        "title": "标题",
+        "time": "日期和时间",
+        "language": "语言"
+      },
+      "language": {
+        "ru": "俄语",
+        "en": "英语",
+        "auto": "自动检测"
+      },
+      "queued": "会议已排队",
+      "openAudio": "打开录音",
+      "retry": "重试",
+      "status": {
+        "queued": "排队中",
+        "transcribing": "识别中",
+        "summarizing": "正在生成摘要",
+        "ready": "已完成",
+        "failed": "错误",
+        "cancelled": "已取消"
+      },
+      "error": {
+        "asr": "识别失败",
+        "model": "模型不可用",
+        "timeout": "超时",
+        "quota": "空间不足",
+        "cancelled": "已取消"
+      },
+      "fileProblem": {
+        "format": "这不是音频。请上传 mp3、m4a、wav、ogg 或 opus。",
+        "size": "文件超过 {maxMb} MB — 请选择短于 {maxHours} 小时的录音。",
+        "duration": "录音超过 {maxHours} 小时 — 请选择更短的。"
+      },
+      "queue": {
+        "summary": "队列中有 {count} 个会议 · 正在处理一个",
+        "position": "第 {position} 个，共 {total} 个",
+        "eta": "约 {minutes} 分钟"
+      },
+      "proposals": "建议的约定",
+      "proposal": {
+        "saved": "已保存",
+        "skipped": "已跳过",
+        "take": "采用建议",
+        "text": "约定内容",
+        "mine": "我应付",
+        "moment": "录音位置",
+        "saveSelected": "保存所选",
+        "skip": "跳过",
+        "savedCount": "已保存 {count} 个约定",
+        "subordinate": "{name} 是下属：约定将保存为“下属应付”。",
+        "newPerson": "新人员",
+        "person": "对方应付"
+      },
+      "addPerson": "添加“{name}”",
+      "note": {
+        "deleteText": "笔记、录音和约定将被删除，空间会释放。"
+      }
+    },
+    "morePeople": "还有 {count} 人：{names}",
+    "moreTopics": "还有 {count} 个主题：{names}"
+  },
+  "memory": {
+    "title": "记忆",
+    "lead": "智能体记住的关于你的信息。它在对话中保存事实；你可以编辑、删除或添加记录。",
+    "search": "搜索记忆",
+    "add": "添加记录",
+    "clear": "全部清除",
+    "clearTitle": "清除记忆？",
+    "clearText": "所有记录都将被删除，智能体从下一条消息起不再使用它们。",
+    "clearConfirm": "全部清除",
+    "empty": "记忆为空",
+    "emptyHint": "告诉智能体要记住什么，或添加一条记录。",
+    "notFound": "未找到任何内容",
+    "fromChat": "来自对话",
+    "manual": "手动添加",
+    "editTitle": "编辑记录",
+    "text": "内容",
+    "pinned": "始终考虑"
+  },
+  "tasks": {
+    "memory": {
+      "memory_collect": "沟通收集",
+      "memory_digest_day": "每日摘要",
+      "memory_digest_week": "每周摘要",
+      "memory_collect_text": "邮件和即时通讯",
+      "memory_digest_day_text": "今天的约定",
+      "memory_digest_week_text": "本周的约定",
+      "configure": "设置",
+      "pause": "暂停",
+      "collected": "消息：{messages}，新笔记：{notes}",
+      "items": "{count, plural, other {# 项}}",
+      "nothing": "没有需要提醒的",
+      "nothingNew": "没有新内容",
+      "truncated": "因数量过多未读取：{chats}",
+      "truncatedChat": "{chat}：已读取最近 {count} 条",
+      "rateLimited": "来源限制了请求频率：下次运行将重试",
+      "busy": "上一次收集仍在进行：已跳过本次运行"
+    }
+  },
+  "admin": {
+    "comm": {
+      "intervals": "采集间隔",
+      "intervalsHint": "记忆采集器向用户提供的间隔；新任务采用默认间隔。",
+      "defaultInterval": "默认间隔",
+      "title": "沟通记忆",
+      "lead": "用户在同意后自行开启邮件和即时通讯的收集。",
+      "enabled": "允许沟通记忆",
+      "retention": "笔记保留期限",
+      "retentionHint": "按月记录与邮件会话。日和周的记录保留到压缩为止。",
+      "model": "收集所用模型",
+      "notChosen": "未选择",
+      "modelMissing": "未选择模型时不会进行收集。",
+      "limit": "每位用户的月度额度",
+      "limitHint": "用完后收集暂停至下月；摘要继续工作。0 表示不限。",
+      "collectTitle": "收集",
+      "runTimeout": "每批处理时间",
+      "minutes": "分钟",
+      "runTimeoutHint": "收集器处理一批消息的最长时间，超时则该批视为失败。适用于保存后开始的批次。",
+      "batchThreads": "每批会话数",
+      "batchThreadsHint": "会话越少，批次越短、越容易在时限内完成；越多则模型运行次数越少。从下一次收集开始生效。",
+      "byDefault": "默认：{value}（安装设置）",
+      "reset": "恢复默认",
+      "sources": "沟通来源",
+      "sourcesHint": "个人 MCP 服务器在有对应适配器时可作为来源。",
+      "server": "MCP 服务器",
+      "adapter": "适配器",
+      "gives": "提供",
+      "isSource": "来源",
+      "unpublished": "未发布",
+      "usage": "本月用量",
+      "enabledUsers": "已开启收集",
+      "notes": "笔记",
+      "runs": "运行次数",
+      "cost": "费用",
+      "user": "用户",
+      "embeddings": "语义搜索模型",
+      "embeddingsHint": "某个连接的嵌入模型。更换后向量会在后台重新计算。",
+      "wordsOnly": "目前仅按词搜索：请选择嵌入模型。",
+      "noVectors": "数据库没有 vector 扩展：仅按词搜索。",
+      "thinkingOff": "关闭思考",
+      "thinkingWay": "方式",
+      "thinkingChatTemplate": "chat_template_kwargs — 通过 vLLM 或 LiteLLM 的 Qwen",
+      "thinkingReasoningEffort": "reasoning_effort = none — 兼容 OpenAI",
+      "thinkingHint": "作用于收集和压缩：每个请求都会带上关闭思考的参数。在聊天中模型照常工作。",
+      "thinkingAllowHint": "已关闭 — 不发送关闭参数，模型按服务商默认方式工作。",
+      "thinkingProvider": "方式由服务商决定：thinking 参数的值为 disabled。",
+      "thinkingGigachat": "公开 GigaChat API 不支持管理思考。",
+      "thinkingNoReasoning": "模型不支持思考。",
+      "months": "个月",
+      "compactModel": "压缩模型",
+      "compactModelHint": "留空则与采集模型相同。",
+      "use": {
+        "month": "月份",
+        "users": "用户",
+        "activeUsers": "{count} 位活跃",
+        "records": "记录",
+        "levelsShort": "日 {day} · 周 {week} · 月 {month} · 串 {thread} · 会 {meeting}",
+        "compaction": "压缩",
+        "ratio": "×{ratio}",
+        "ratioHint": "{in} → {out} 字符",
+        "costTitle": "费用",
+        "costSplit": "收集 {collect} · 压缩 {compact} · 会议 {meetings}",
+        "broken": "压缩失败",
+        "brokenFilter": "只显示这些用户",
+        "charts": {
+          "cost": "费用，$",
+          "volume": "消息与记录",
+          "levels": "按级别的记录",
+          "meetings": "压缩的语音记录"
+        },
+        "series": {
+          "collect": "采集",
+          "compact": "压缩",
+          "messages": "消息",
+          "created": "创建的记录",
+          "meetingRecords": "会议记录",
+          "meetingMinutes": "分钟"
+        },
+        "collectBlock": "采集",
+        "outcomes": {
+          "ok": "完成",
+          "busy": "忙",
+          "rate_limited": "受限",
+          "source_access": "无访问",
+          "timeout": "超时",
+          "error": "错误"
+        },
+        "bySource": "各来源读取的消息",
+        "compactBlock": "压缩",
+        "lastNight": "最近一夜：{date}",
+        "okCount": "成功：{count}",
+        "failedCount": "失败：{count}",
+        "commitmentsBlock": "约定",
+        "commitmentsOpen": "未完成：{count}",
+        "commitmentsClosed": "本月完成：{count}",
+        "commitmentsOverdue": "逾期：{count}",
+        "cols": {
+          "user": "用户",
+          "notes": "记录",
+          "runs": "运行",
+          "lastCollect": "上次采集",
+          "costCollect": "采集费用",
+          "costCompact": "压缩费用",
+          "limit": "限额",
+          "lastCompact": "上次压缩",
+          "openCommitments": "未完成",
+          "meetings": "会议",
+          "meetingMinutes": "分钟"
+        },
+        "noData": "本月没有数据",
+        "chip": "仅 {email}",
+        "chipClear": "显示全部",
+        "shares": "{count} · {pct}%",
+        "chips": {
+          "lastNight": "最近一夜",
+          "ok": "成功",
+          "failed": "失败",
+          "open": "未完成",
+          "closed": "本月完成",
+          "overdue": "逾期",
+          "meetingCount": "会议",
+          "meetingMinutes": "分钟",
+          "meetingCost": "费用",
+          "meetingFailed": "失败"
+        },
+        "meetingsBlock": "会议"
+      },
+      "tabs": {
+        "settings": "设置",
+        "stats": "统计"
+      },
+      "thinkingWayInConnection": "关闭思考的方式在模型连接中设置。"
+    }
+  },
+  "chat": {
+    "commitments": {
+      "show": "显示约定",
+      "hide": "收起",
+      "empty": "没有未完成的约定",
+      "all": "全部约定",
+      "count": "{count, plural, other {# 项约定}}",
+      "subordinates": "下属",
+      "subordinatesHint": "显示下属的约定；收集在“记忆”中设置。"
+    }
+  }
+}

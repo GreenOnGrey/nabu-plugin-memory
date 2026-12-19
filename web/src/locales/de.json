@@ -1,0 +1,523 @@
+{
+  "comm": {
+    "lead": "Was der Agent über Sie und Ihre Arbeitskorrespondenz weiß",
+    "tabs": {
+      "facts": "Fakten",
+      "comm": "Kommunikation",
+      "commitments": "Zusagen",
+      "tasks": "Gedächtnisaufgaben"
+    },
+    "people": "Personen",
+    "topics": "Themen",
+    "person": "Person",
+    "topic": "Thema",
+    "notes": "Notizen",
+    "source": "Quelle",
+    "sourceFilter": "Quelle",
+    "sources": {
+      "gmail": "Gmail",
+      "vkmail": "VK WorkMail",
+      "vkteams": "VK Teams",
+      "mail": "E-Mail",
+      "meeting": "Besprechung"
+    },
+    "search": "Notizen durchsuchen",
+    "retry": "Wiederholen",
+    "removeFilter": "Filter entfernen",
+    "resetFilters": "Filter zurücksetzen",
+    "notFound": "Keine Notizen zum Filter",
+    "empty": "Noch keine Notizen",
+    "emptyHint": "Notizen erscheinen nach der nächsten Erfassung.",
+    "count": "{count, plural, one {# Notiz} other {# Notizen}}",
+    "period": {
+      "label": "Zeitraum",
+      "all": "Gesamte Zeit",
+      "days": "{count, plural, one {# Tag} other {# Tage}}"
+    },
+    "view": {
+      "label": "Ansicht",
+      "table": "Tabelle",
+      "graph": "Graph"
+    },
+    "cols": {
+      "when": "Wann",
+      "source": "Quelle",
+      "summary": "Zusammenfassung",
+      "open": "Offen",
+      "openTitle": "Offene Zusagen",
+      "volume": "Umfang"
+    },
+    "invite": {
+      "title": "Hier erscheint Ihre Arbeitskorrespondenz",
+      "text": "Nabu erfasst Briefe und Nachrichten und hebt Personen, Themen und Zusagen hervor.",
+      "action": "Erfassung einschalten"
+    },
+    "banner": {
+      "backfill": "Verlauf wird erfasst: {done} von {total} Threads verarbeitet. Notizen erscheinen nach und nach.",
+      "paused": "Die Erfassung ist pausiert:",
+      "access": "kein Zugriff auf die Quelle. Nach erneutem Verbinden läuft die Erfassung von selbst weiter.",
+      "budget": "das Monatslimit ist aufgebraucht. Im nächsten Monat geht es weiter; Übersichten kommen weiterhin.",
+      "byUser": "setzen Sie sie im Bereich „Aufgaben“ fort.",
+      "off": "{days, plural, one {Die Erfassung ist aus. Erfasstes wird # Tag nach der letzten Nachricht aufbewahrt und bleibt für Sie und den Agenten verfügbar.} other {Die Erfassung ist aus. Erfasstes wird # Tage nach der letzten Nachricht aufbewahrt und bleibt für Sie und den Agenten verfügbar.}}"
+    },
+    "graph": {
+      "aria": "Graph der Personen und Themen",
+      "node": "{count, plural, one {{label}, # Notiz} other {{label}, # Notizen}}",
+      "shown": "Gezeigt: {nodes} von {totalNodes} Knoten, {edges} von {totalEdges} Verbindungen",
+      "few": "Noch zu wenige Verbindungen",
+      "linked": "Verbunden mit",
+      "panel": "Notizen der Auswahl",
+      "showAll": "{count, plural, one {# in der Tabelle zeigen} other {Alle # in der Tabelle zeigen}}",
+      "minLinks": "{count, plural, one {Ab # Verbindung zeigen} other {Ab # Verbindungen zeigen}}",
+      "notShown": "Der Knoten wird nicht gezeigt: zu wenige Verbindungen",
+      "nodeDays": "{label}, {count, plural, one {# Tag} other {# Tage}} Austausch"
+    },
+    "note": {
+      "aria": "Notiz",
+      "title": "Titel",
+      "tags": "Personen und Themen",
+      "removeTag": "Tag entfernen",
+      "addTopic": "Thema hinzufügen",
+      "addPerson": "Person hinzufügen",
+      "addPersonByEmail": "{email} hinzufügen",
+      "messages": "{count, plural, one {# Nachricht} other {# Nachrichten}}",
+      "editHint": "Nach Ihrer Änderung überschreibt der Sammler den Text nicht mehr: Neues wird unten als eigener Block ergänzt.",
+      "appended": "Bei der Erfassung ergänzt",
+      "sources": "Quellen",
+      "open": "Öffnen",
+      "more": "{count, plural, one {# weitere} other {# weitere}}",
+      "deleteTitle": "Notiz löschen?",
+      "deleteText": "Die Notiz und ihre Zusagen werden gelöscht. Dieser Thread wird nicht erneut erfasst.",
+      "compacted": "Aus {count, plural, one {# Eintrag} other {# Einträgen}} zusammengeführt · {date}",
+      "openThread": "Verlauf öffnen",
+      "openChat": "Chat öffnen",
+      "allMessages": "Alle Nachrichten ({count})",
+      "openSource": "In der Quelle öffnen",
+      "prev": "Die vorherige Notiz",
+      "next": "Die nächste Notiz"
+    },
+    "cm": {
+      "mine": "ich schulde",
+      "theirs": "mir geschuldet",
+      "close": "Als erledigt markieren",
+      "reopen": "Wieder öffnen",
+      "cancel": "Verwerfen",
+      "cancelled": "verworfen",
+      "auto": "automatisch geschlossen",
+      "byAgent": "vom Agenten geschlossen",
+      "due": "Frist",
+      "changeDue": "Frist ändern",
+      "noDue": "ohne Frist",
+      "empty": "Keine offenen Zusagen",
+      "emptyClosed": "Keine geschlossenen Zusagen",
+      "filter": {
+        "all": "Alle",
+        "mine": "Ich schulde",
+        "theirs": "Mir geschuldet",
+        "open": "Offen",
+        "closed": "Geschlossen",
+        "subordinate": "Unterstellte schulden"
+      },
+      "group": {
+        "overdue": "Überfällig",
+        "today": "Heute",
+        "week": "Diese Woche",
+        "later": "Später",
+        "undated": "Ohne Frist",
+        "closed": "Geschlossen"
+      },
+      "fromChat": "aus dem Chat",
+      "openChat": "Unterhaltung öffnen",
+      "subordinate": "Unterstellte schulden",
+      "emptySubordinate": "Keine offenen Zusagen von Unterstellten",
+      "fromMeeting": "aus einer Besprechung",
+      "moment": "Stelle der Aufnahme"
+    },
+    "digest": {
+      "day": "Heute nicht vergessen",
+      "week": "Diese Woche nicht vergessen",
+      "count": "{count, plural, one {# Zusage} other {# Zusagen}}",
+      "late": "{count, plural, one {# überfällig} other {# überfällig}}"
+    },
+    "wizard": {
+      "title": "Erfassung der Kommunikation einschalten",
+      "next": "Weiter",
+      "enable": "Einschalten",
+      "steps": {
+        "consent": "1. Einwilligung",
+        "sources": "2. Quellen",
+        "schedule": "3. Zeitplan"
+      },
+      "read": {
+        "title": "Was gelesen wird.",
+        "text": "Ihre eingehenden und gesendeten Briefe und die Chats, in denen Sie schrieben oder erwähnt wurden."
+      },
+      "stored": {
+        "title": "Was gespeichert wird.",
+        "text": "Eine Zusammenfassung, die Teilnehmer, die Themen und Links zu den Nachrichten. Der Nachrichtentext wird nicht gespeichert."
+      },
+      "seen": {
+        "title": "Wer es sieht.",
+        "text": "Nur Sie und Ihr Agent. Der Administrator sieht den Inhalt nicht."
+      },
+      "remove": {
+        "title": "Wie man löscht.",
+        "text": "Jede Notiz oder alles Erfasste — im Gedächtnis, jederzeit."
+      },
+      "agree": "Ich verstehe, dass Nabu meine Arbeitskorrespondenz lesen wird, und stimme zu",
+      "history": "Beim Einschalten wird die Korrespondenz der letzten 30 Tage erfasst.",
+      "digests": "Übersichten",
+      "digestDay": "Tagesübersicht — werktags um 9:00",
+      "digestWeek": "Wochenübersicht — montags um 9:00",
+      "digestHint": "Kanal und Zeit der Übersichten lassen sich danach ändern."
+    },
+    "tasks": {
+      "hint": "Eingeschaltete Aufgaben erscheinen im Bereich „Aufgaben“ mit der Markierung „Gedächtnis“. Sie zählen nicht zum Limit aktiver Aufgaben.",
+      "collect": {
+        "title": "Erfassung der Kommunikation",
+        "text": "Liest neue Briefe und Nachrichten, speichert Notizen und Zusagen.",
+        "noSource": "Verbinden Sie zuerst eine Kommunikationsquelle.",
+        "budget": "Monatslimit",
+        "budgetUsed": "{pct} % verbraucht"
+      },
+      "day": {
+        "title": "Tagesübersicht",
+        "text": "Was heute laut Ihren Zusagen zu tun ist."
+      },
+      "week": {
+        "title": "Wochenübersicht",
+        "text": "Was diese Woche zu tun ist, einschließlich Zusagen ohne Frist."
+      },
+      "sources": "Quellen",
+      "notConnected": "nicht verbunden",
+      "channelUnavailable": "nicht verfügbar",
+      "interval": "Häufigkeit",
+      "intervals": {
+        "15m": "Alle 15 Minuten",
+        "1h": "Stündlich",
+        "4h": "Alle 4 Stunden",
+        "1d": "Einmal täglich"
+      },
+      "hours": "Zeit",
+      "roundTheClock": "Rund um die Uhr (sonst 8:00–20:00)",
+      "exclusions": "Nicht erfassen",
+      "exclusionKind": "Art des Ausschlusses",
+      "exclusionKinds": {
+        "senders": "Absender",
+        "folders": "Ordner",
+        "chats": "Chat"
+      },
+      "exclusionHint": {
+        "senders": "hr@firma.de",
+        "folders": "Kennung eines Labels oder Ordners",
+        "chats": "Kennung eines Chats"
+      },
+      "addExclusion": "Ausschluss hinzufügen",
+      "neverCollected": "Rundschreiben und automatische Briefe werden nie erfasst.",
+      "days": "Tage",
+      "weekday": "Tag",
+      "time": "Uhrzeit",
+      "dayShort": {
+        "1": "Mo",
+        "2": "Di",
+        "3": "Mi",
+        "4": "Do",
+        "5": "Fr",
+        "6": "Sa",
+        "7": "So"
+      },
+      "paused": {
+        "user": "Pausiert. Im Bereich „Aufgaben“ fortsetzen.",
+        "source_access": "Pausiert: kein Zugriff auf die Quelle.",
+        "budget": "Pausiert: Monatslimit aufgebraucht.",
+        "archived": "Pausiert: das Konto war archiviert.",
+        "failed": "Nach Fehlern pausiert. Den Grund finden Sie unter „Aufgaben“."
+      },
+      "collected": "Erfasstes",
+      "collectedText": "Einträge: {notes}, offene Vereinbarungen: {commitments} · aufbewahrt {months} Monate",
+      "deleteAll": "Erfasstes löschen",
+      "deleteAllTitle": "Alles Erfasste löschen?",
+      "deleteAllText": "Notizen ({notes}), Zusagen ({commitments}), Personen und Themen werden gelöscht und die Gedächtnisaufgaben ausgeschaltet. Die Fakten bleiben.",
+      "muted": {
+        "title": "Stummgeschaltete Gruppen werden nicht gesammelt",
+        "search": "Name einer stummgeschalteten Gruppe",
+        "included": "Gesammelt, obwohl stummgeschaltet",
+        "none": "Keine stummgeschalteten Gruppen gefunden",
+        "error": "Die Liste der Gruppen konnte nicht gelesen werden: Verbinden Sie VK WorkSpace erneut"
+      },
+      "lastCompact": "Letzte Zusammenführung: {date}",
+      "noCompact": "Noch keine Zusammenführung",
+      "subordinates": {
+        "title": "Zusagen von Unterstellten",
+        "switch": "Zusagen von Unterstellten sammeln",
+        "empty": "Noch niemand gewählt. Die Liste kommt aus Ihren Kommunikationen.",
+        "hint": "Die Liste kommt aus Ihren Kommunikationen. Höchstens 20 Personen; eine E-Mail ist nötig.",
+        "limit": "Höchstens 20 Personen.",
+        "none": "Noch keine Personen mit E-Mail in Ihren Kommunikationen; sie erscheinen nach dem Sammeln.",
+        "add": "Unterstellte Person hinzufügen: Name oder E-Mail",
+        "needsEmail": "E-Mail nötig",
+        "remove": "Unterstellte Person entfernen"
+      }
+    },
+    "level": {
+      "day": "Tag",
+      "week": "Woche",
+      "month": "Monat",
+      "thread": "Verlauf",
+      "meeting": "Besprechung"
+    },
+    "days": "{count, plural, one {# Tag} other {# Tage}}",
+    "filterPersonTopic": "Person oder Thema",
+    "meetings": {
+      "upload": "Besprechung hochladen",
+      "uploadTitle": "Besprechung hochladen",
+      "uploadAction": "Hochladen",
+      "chooseFile": "Audiodatei hierher ziehen oder eine Datei wählen",
+      "limits": "mp3, m4a, wav, ogg, opus · bis {maxHours} Std. und {maxMb} MB",
+      "hint": "Die Aufnahme geht an den Erkenner und das Modell. Das Transkript wird nicht gespeichert; Zusammenfassung und Zusagen bleiben im Gedächtnis.",
+      "field": {
+        "title": "Titel",
+        "time": "Datum und Uhrzeit",
+        "language": "Sprache"
+      },
+      "language": {
+        "ru": "Russisch",
+        "en": "Englisch",
+        "auto": "Erkennen"
+      },
+      "queued": "Besprechung in der Warteschlange",
+      "openAudio": "Aufnahme öffnen",
+      "retry": "Wiederholen",
+      "status": {
+        "queued": "In der Warteschlange",
+        "transcribing": "Wird erkannt",
+        "summarizing": "Zusammenfassung wird erstellt",
+        "ready": "Fertig",
+        "failed": "Fehler",
+        "cancelled": "Abgebrochen"
+      },
+      "error": {
+        "asr": "Erkennung fehlgeschlagen",
+        "model": "das Modell ist nicht verfügbar",
+        "timeout": "Zeitüberschreitung",
+        "quota": "kein Platz im Speicher",
+        "cancelled": "abgebrochen"
+      },
+      "fileProblem": {
+        "format": "Das ist kein Audio. Laden Sie mp3, m4a, wav, ogg oder opus hoch.",
+        "size": "Die Datei ist größer als {maxMb} MB — wählen Sie eine Aufnahme unter {maxHours} Std.",
+        "duration": "Die Aufnahme ist länger als {maxHours} Std. — wählen Sie eine kürzere."
+      },
+      "queue": {
+        "summary": "{count, plural, one {# Besprechung in der Warteschlange} other {# Besprechungen in der Warteschlange}} · eine wird verarbeitet",
+        "position": "{position}. von {total}",
+        "eta": "etwa {minutes} Min."
+      },
+      "proposals": "Vorgeschlagene Zusagen",
+      "proposal": {
+        "saved": "gespeichert",
+        "skipped": "übersprungen",
+        "take": "Vorschlag übernehmen",
+        "text": "Text der Zusage",
+        "mine": "Ich schulde",
+        "moment": "Stelle der Aufnahme",
+        "saveSelected": "Ausgewählte speichern",
+        "skip": "Überspringen",
+        "savedCount": "{count, plural, one {# Zusage gespeichert} other {# Zusagen gespeichert}}",
+        "subordinate": "{name} ist unterstellt: die Zusage wird als «Unterstellte schulden» gespeichert.",
+        "newPerson": "Neue Person",
+        "person": "Die Person schuldet"
+      },
+      "addPerson": "«{name}» hinzufügen",
+      "note": {
+        "deleteText": "Die Notiz, ihr Audio und ihre Zusagen werden gelöscht. Der Speicher wird frei."
+      }
+    },
+    "morePeople": "{count, plural, one {# weitere Person: {names}} other {# weitere Personen: {names}}}",
+    "moreTopics": "{count, plural, one {# weiteres Thema: {names}} other {# weitere Themen: {names}}}"
+  },
+  "memory": {
+    "title": "Gedächtnis",
+    "lead": "Was Ihr Agent über Sie weiß. Er speichert Fakten in Gesprächen; Sie können Einträge bearbeiten, löschen oder hinzufügen.",
+    "search": "Gedächtnis durchsuchen",
+    "add": "Eintrag hinzufügen",
+    "clear": "Alles löschen",
+    "clearTitle": "Gedächtnis leeren?",
+    "clearText": "Alle Einträge werden gelöscht. Der Agent verwendet sie ab der nächsten Nachricht nicht mehr.",
+    "clearConfirm": "Alles löschen",
+    "empty": "Das Gedächtnis ist leer",
+    "emptyHint": "Sagen Sie dem Agenten, was er sich merken soll, oder fügen Sie einen Eintrag hinzu.",
+    "notFound": "Nichts gefunden",
+    "fromChat": "aus einem Gespräch",
+    "manual": "manuell hinzugefügt",
+    "editTitle": "Eintrag bearbeiten",
+    "text": "Text",
+    "pinned": "Immer berücksichtigen"
+  },
+  "tasks": {
+    "memory": {
+      "memory_collect": "Erfassung der Kommunikation",
+      "memory_digest_day": "Tagesübersicht",
+      "memory_digest_week": "Wochenübersicht",
+      "memory_collect_text": "Mail und Messenger",
+      "memory_digest_day_text": "Zusagen für heute",
+      "memory_digest_week_text": "Zusagen für die Woche",
+      "configure": "Einstellen",
+      "pause": "Pausieren",
+      "collected": "Nachrichten: {messages}, neue Notizen: {notes}",
+      "items": "{count, plural, one {# Punkt} other {# Punkte}}",
+      "nothing": "Nichts zu erinnern",
+      "nothingNew": "Nichts Neues",
+      "truncated": "Wegen der Menge nicht gelesen: {chats}",
+      "truncatedChat": "{chat} — die letzten {count} gelesen",
+      "rateLimited": "Die Quelle begrenzt die Anfragerate: Der nächste Lauf wiederholt die Sammlung",
+      "busy": "Die vorherige Sammlung läuft noch: der Lauf wurde übersprungen"
+    }
+  },
+  "admin": {
+    "comm": {
+      "intervals": "Sammelintervalle",
+      "intervalsHint": "Welche Intervalle der Speichersammler den Nutzern anbietet; eine neue Aufgabe erhält das Standardintervall.",
+      "defaultInterval": "Standardintervall",
+      "title": "Kommunikationsgedächtnis",
+      "lead": "Nutzer schalten die Erfassung ihrer Mail und Messenger selbst ein, nach ihrer Einwilligung.",
+      "enabled": "Kommunikationsgedächtnis erlauben",
+      "retention": "Aufbewahrung der Notizen",
+      "retentionHint": "Die monatlichen Einträge und die Mail-Verläufe. Tages- und Wochen-Einträge bleiben bis zur Zusammenführung.",
+      "model": "Modell der Erfassung",
+      "notChosen": "Nicht gewählt",
+      "modelMissing": "Ohne Modell läuft die Erfassung nicht.",
+      "limit": "Monatslimit pro Nutzer",
+      "limitHint": "Ist es aufgebraucht, pausiert die Erfassung bis zum nächsten Monat; Übersichten laufen weiter. 0 — kein Limit.",
+      "collectTitle": "Sammlung",
+      "runTimeout": "Zeit für ein Paket",
+      "minutes": "Minuten",
+      "runTimeoutHint": "Wie lange der Sammler an einem Nachrichtenpaket arbeitet, bevor das Paket als fehlgeschlagen gilt. Gilt für Pakete, die nach dem Speichern beginnen.",
+      "batchThreads": "Verläufe pro Paket",
+      "batchThreadsHint": "Weniger Verläufe machen ein Paket kürzer, damit es in die Zeit passt; mehr Verläufe bedeuten weniger Modellläufe. Gilt ab dem nächsten Sammellauf.",
+      "byDefault": "Standard: {value} (Einstellung der Installation)",
+      "reset": "Auf Standard zurücksetzen",
+      "sources": "Kommunikationsquellen",
+      "sourcesHint": "Ein persönlicher MCP-Server wird zur Quelle, wenn es einen Adapter für ihn gibt.",
+      "server": "MCP-Server",
+      "adapter": "Adapter",
+      "gives": "Liefert",
+      "isSource": "Quelle",
+      "unpublished": "nicht veröffentlicht",
+      "usage": "Nutzung in diesem Monat",
+      "enabledUsers": "Erfassung eingeschaltet",
+      "notes": "Notizen",
+      "runs": "Läufe",
+      "cost": "Kosten",
+      "user": "Nutzer",
+      "embeddings": "Modell der Bedeutungssuche",
+      "embeddingsHint": "Ein Embedding-Modell einer Verbindung. Nach einem Wechsel werden die Vektoren im Hintergrund neu berechnet.",
+      "wordsOnly": "Die Suche arbeitet nur nach Wörtern: Wählen Sie ein Embedding-Modell.",
+      "noVectors": "Die Datenbank hat keine Vektor-Erweiterung: Die Suche arbeitet nur nach Wörtern.",
+      "thinkingOff": "Denken ausschalten",
+      "thinkingWay": "Weg",
+      "thinkingChatTemplate": "chat_template_kwargs — Qwen über vLLM oder LiteLLM",
+      "thinkingReasoningEffort": "reasoning_effort = none — OpenAI-kompatibel",
+      "thinkingHint": "Gilt für die Sammlung und die Verdichtung: Jede Anfrage erhält einen Parameter, der das Denken ausschaltet. Im Chat arbeitet das Modell wie bisher.",
+      "thinkingAllowHint": "Aus — es wird kein Parameter gesendet, das Modell arbeitet mit der Vorgabe des Anbieters.",
+      "thinkingProvider": "Der Anbieter gibt den Weg selbst vor: Parameter thinking mit dem Wert disabled.",
+      "thinkingGigachat": "Die öffentliche GigaChat-API erlaubt keine Steuerung des Denkens.",
+      "thinkingNoReasoning": "Das Modell unterstützt kein Denken.",
+      "months": "Mon.",
+      "compactModel": "Modell der Zusammenführung",
+      "compactModelHint": "Leer — das Modell der Sammlung.",
+      "use": {
+        "month": "Monat",
+        "users": "Nutzer",
+        "activeUsers": "{count} aktiv",
+        "records": "Einträge",
+        "levelsShort": "T {day} · W {week} · M {month} · K {thread} · B {meeting}",
+        "compaction": "Zusammenführung",
+        "ratio": "×{ratio}",
+        "ratioHint": "{in} → {out} Zeichen",
+        "costTitle": "Kosten",
+        "costSplit": "Sammeln {collect} · Verdichten {compact} · Besprechungen {meetings}",
+        "broken": "Zusammenführung gestört",
+        "brokenFilter": "Nur diese Nutzer zeigen",
+        "charts": {
+          "cost": "Kosten, $",
+          "volume": "Nachrichten und Einträge",
+          "levels": "Einträge nach Stufe",
+          "meetings": "Verdichtete Sprachaufnahmen"
+        },
+        "series": {
+          "collect": "Sammlung",
+          "compact": "Zusammenführung",
+          "messages": "Nachrichten",
+          "created": "Erstellte Einträge",
+          "meetingRecords": "Besprechungsaufnahmen",
+          "meetingMinutes": "Minuten"
+        },
+        "collectBlock": "Sammlung",
+        "outcomes": {
+          "ok": "Erledigt",
+          "busy": "Belegt",
+          "rate_limited": "Begrenzt",
+          "source_access": "Kein Zugang",
+          "timeout": "Zeitüberschreitung",
+          "error": "Fehler"
+        },
+        "bySource": "Gelesene Nachrichten je Quelle",
+        "compactBlock": "Zusammenführung",
+        "lastNight": "Letzte Nacht: {date}",
+        "okCount": "Erfolgreich: {count}",
+        "failedCount": "Fehlgeschlagen: {count}",
+        "commitmentsBlock": "Vereinbarungen",
+        "commitmentsOpen": "Offen: {count}",
+        "commitmentsClosed": "Diesen Monat geschlossen: {count}",
+        "commitmentsOverdue": "Überfällig: {count}",
+        "cols": {
+          "user": "Nutzer",
+          "notes": "Einträge",
+          "runs": "Läufe",
+          "lastCollect": "Letzte Sammlung",
+          "costCollect": "Kosten der Sammlung",
+          "costCompact": "Kosten der Zusammenführung",
+          "limit": "Limit",
+          "lastCompact": "Letzte Zusammenführung",
+          "openCommitments": "Offen",
+          "meetings": "Besprechungen",
+          "meetingMinutes": "Minuten"
+        },
+        "noData": "Keine Daten für diesen Monat",
+        "chip": "Nur {email}",
+        "chipClear": "Alle zeigen",
+        "shares": "{count} · {pct} %",
+        "chips": {
+          "lastNight": "Letzte Nacht",
+          "ok": "Erfolgreich",
+          "failed": "Fehlgeschlagen",
+          "open": "Offen",
+          "closed": "Diesen Monat geschlossen",
+          "overdue": "Überfällig",
+          "meetingCount": "Besprechungen",
+          "meetingMinutes": "Minuten",
+          "meetingCost": "Kosten",
+          "meetingFailed": "Fehlgeschlagen"
+        },
+        "meetingsBlock": "Besprechungen"
+      },
+      "tabs": {
+        "settings": "Einstellungen",
+        "stats": "Statistik"
+      },
+      "thinkingWayInConnection": "Der Weg zum Ausschalten des Denkens wird in der Modellverbindung festgelegt."
+    }
+  },
+  "chat": {
+    "commitments": {
+      "show": "Vereinbarungen anzeigen",
+      "hide": "Einklappen",
+      "empty": "Keine offenen Vereinbarungen",
+      "all": "Alle Vereinbarungen",
+      "count": "{count, plural, one {# Vereinbarung} other {# Vereinbarungen}}",
+      "subordinates": "Unterstellte",
+      "subordinatesHint": "Zeigt die Zusagen von Unterstellten; das Sammeln wird im Gedächtnis eingestellt."
+    }
+  }
+}

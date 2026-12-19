@@ -1,0 +1,523 @@
+{
+  "comm": {
+    "lead": "What the agent knows about you and your work correspondence",
+    "tabs": {
+      "facts": "Facts",
+      "comm": "Communications",
+      "commitments": "Commitments",
+      "tasks": "Memory tasks"
+    },
+    "people": "People",
+    "topics": "Topics",
+    "person": "Person",
+    "topic": "Topic",
+    "notes": "Notes",
+    "source": "source",
+    "sourceFilter": "Source",
+    "sources": {
+      "gmail": "Gmail",
+      "vkmail": "VK WorkMail",
+      "vkteams": "VK Teams",
+      "mail": "Mail",
+      "meeting": "Meeting"
+    },
+    "search": "Search the notes",
+    "retry": "Retry",
+    "removeFilter": "Remove the filter",
+    "resetFilters": "Reset the filters",
+    "notFound": "No notes match the filter",
+    "empty": "No notes yet",
+    "emptyHint": "Notes appear after the next collection.",
+    "count": "{count, plural, one {# note} other {# notes}}",
+    "period": {
+      "label": "Period",
+      "all": "All time",
+      "days": "{count, plural, one {# day} other {# days}}"
+    },
+    "view": {
+      "label": "View",
+      "table": "Table",
+      "graph": "Graph"
+    },
+    "cols": {
+      "when": "When",
+      "source": "Source",
+      "summary": "Summary",
+      "open": "Open",
+      "openTitle": "Open commitments",
+      "volume": "Volume"
+    },
+    "invite": {
+      "title": "Your work correspondence will appear here",
+      "text": "Nabu collects letters and messages and picks out people, topics and commitments.",
+      "action": "Switch the collection on"
+    },
+    "banner": {
+      "backfill": "Collecting the history: {done} of {total} threads processed. Notes appear as they are collected.",
+      "paused": "The collection is paused:",
+      "access": "there is no access to the source. After you connect it again the collection resumes by itself.",
+      "budget": "the monthly limit is spent. It resumes next month; digests keep coming.",
+      "byUser": "resume it in the Tasks section.",
+      "off": "{days, plural, one {The collection is off. What is collected is kept for # day after the last message and stays available to you and the agent.} other {The collection is off. What is collected is kept for # days after the last message and stays available to you and the agent.}}"
+    },
+    "graph": {
+      "aria": "The graph of people and topics",
+      "node": "{count, plural, one {{label}, # note} other {{label}, # notes}}",
+      "shown": "Shown: {nodes} of {totalNodes} nodes, {edges} of {totalEdges} links",
+      "few": "Too few links yet",
+      "linked": "Linked with",
+      "panel": "Notes of the selection",
+      "showAll": "{count, plural, one {Show # in the table} other {Show all # in the table}}",
+      "minLinks": "{count, plural, one {Show from # link} other {Show from # links}}",
+      "notShown": "The node is not shown: too few links",
+      "nodeDays": "{label}, {count, plural, one {# day} other {# days}} of communication"
+    },
+    "note": {
+      "aria": "Note",
+      "title": "Title",
+      "tags": "People and topics",
+      "removeTag": "Remove the tag",
+      "addTopic": "Add a topic",
+      "addPerson": "Add a person",
+      "addPersonByEmail": "Add {email}",
+      "messages": "{count, plural, one {# message} other {# messages}}",
+      "editHint": "After your edit the collector no longer rewrites the text: news are added below as a separate block.",
+      "appended": "Added by the collection",
+      "sources": "Sources",
+      "open": "Open",
+      "more": "{count, plural, one {# more} other {# more}}",
+      "deleteTitle": "Delete the note?",
+      "deleteText": "The note and its commitments are deleted. This thread will not be collected again.",
+      "compacted": "{count, plural, one {Merged from # record} other {Merged from # records}} · {date}",
+      "openThread": "Open the thread",
+      "openChat": "Open the chat",
+      "allMessages": "All messages ({count})",
+      "openSource": "Open in the source",
+      "prev": "The previous note",
+      "next": "The next note"
+    },
+    "cm": {
+      "mine": "I owe",
+      "theirs": "owed to me",
+      "close": "Mark as done",
+      "reopen": "Return to open",
+      "cancel": "Cancel",
+      "cancelled": "cancelled",
+      "auto": "closed automatically",
+      "byAgent": "closed by the agent",
+      "due": "Due day",
+      "changeDue": "Change the due day",
+      "noDue": "no due day",
+      "empty": "No open commitments",
+      "emptyClosed": "No closed commitments",
+      "filter": {
+        "all": "All",
+        "mine": "I owe",
+        "theirs": "Owed to me",
+        "open": "Open",
+        "closed": "Closed",
+        "subordinate": "Subordinates owe"
+      },
+      "group": {
+        "overdue": "Overdue",
+        "today": "Today",
+        "week": "This week",
+        "later": "Later",
+        "undated": "No due day",
+        "closed": "Closed"
+      },
+      "fromChat": "from the chat",
+      "openChat": "Open the conversation",
+      "subordinate": "subordinates owe",
+      "emptySubordinate": "No open commitments of subordinates",
+      "fromMeeting": "from a meeting",
+      "moment": "moment of the recording"
+    },
+    "digest": {
+      "day": "Do not forget today",
+      "week": "Do not forget this week",
+      "count": "{count, plural, one {# commitment} other {# commitments}}",
+      "late": "{count, plural, one {# overdue} other {# overdue}}"
+    },
+    "wizard": {
+      "title": "Switch the collection of communications on",
+      "next": "Next",
+      "enable": "Switch on",
+      "steps": {
+        "consent": "1. Consent",
+        "sources": "2. Sources",
+        "schedule": "3. Schedule"
+      },
+      "read": {
+        "title": "What is read.",
+        "text": "Your incoming and sent letters and the chats where you wrote or were mentioned."
+      },
+      "stored": {
+        "title": "What is stored.",
+        "text": "A summary, the participants, the topics and links to the messages. The text of messages is not stored."
+      },
+      "seen": {
+        "title": "Who sees it.",
+        "text": "Only you and your agent. The administrator does not see the content."
+      },
+      "remove": {
+        "title": "How to delete.",
+        "text": "Any note or everything collected — in Memory, at any time."
+      },
+      "agree": "I understand that Nabu will read my work correspondence, and I agree",
+      "history": "When switched on, the correspondence of the last 30 days is collected.",
+      "digests": "Digests",
+      "digestDay": "Daily digest — on weekdays at 9:00",
+      "digestWeek": "Weekly digest — on Monday at 9:00",
+      "digestHint": "The channel and the time of digests can be changed afterwards."
+    },
+    "tasks": {
+      "hint": "Switched-on tasks appear in the Tasks section marked Memory. They do not count towards the limit of active tasks.",
+      "collect": {
+        "title": "Communications collection",
+        "text": "Reads new letters and messages, saves notes and commitments.",
+        "noSource": "Connect a source of communications first.",
+        "budget": "Limit for the month",
+        "budgetUsed": "{pct} % spent"
+      },
+      "day": {
+        "title": "Daily digest",
+        "text": "What to do today by your commitments."
+      },
+      "week": {
+        "title": "Weekly digest",
+        "text": "What to do this week, including commitments without a due day."
+      },
+      "sources": "Sources",
+      "notConnected": "not connected",
+      "channelUnavailable": "not available",
+      "interval": "How often",
+      "intervals": {
+        "15m": "Every 15 minutes",
+        "1h": "Every hour",
+        "4h": "Every 4 hours",
+        "1d": "Once a day"
+      },
+      "hours": "Hours",
+      "roundTheClock": "Round the clock (otherwise 8:00–20:00)",
+      "exclusions": "Do not collect",
+      "exclusionKind": "Kind of exclusion",
+      "exclusionKinds": {
+        "senders": "Sender",
+        "folders": "Folder",
+        "chats": "Chat"
+      },
+      "exclusionHint": {
+        "senders": "hr@company.com",
+        "folders": "The id of a label or a folder",
+        "chats": "The id of a chat"
+      },
+      "addExclusion": "Add an exclusion",
+      "neverCollected": "Mailings and automatic letters are never collected.",
+      "days": "Days",
+      "weekday": "Day",
+      "time": "Time",
+      "dayShort": {
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat",
+        "7": "Sun"
+      },
+      "paused": {
+        "user": "Paused. Resume it in the Tasks section.",
+        "source_access": "Paused: no access to the source.",
+        "budget": "Paused: the monthly limit is spent.",
+        "archived": "Paused: the account was archived.",
+        "failed": "Paused after failures. See the reason in the Tasks section."
+      },
+      "collected": "Collected",
+      "collectedText": "Notes: {notes}, open commitments: {commitments} · kept for {months} months",
+      "deleteAll": "Delete everything collected",
+      "deleteAllTitle": "Delete everything collected?",
+      "deleteAllText": "Notes ({notes}), commitments ({commitments}), people and topics are deleted and the memory tasks are switched off. The facts of the memory stay.",
+      "muted": {
+        "title": "Muted groups are not collected",
+        "search": "Name of a muted group",
+        "included": "Collected though muted",
+        "none": "No muted groups found",
+        "error": "The list of groups could not be read: connect VK WorkSpace again"
+      },
+      "lastCompact": "Last compaction: {date}",
+      "noCompact": "No compaction yet",
+      "subordinates": {
+        "title": "Commitments of subordinates",
+        "switch": "Collect commitments of subordinates",
+        "empty": "Nobody chosen yet. The list comes from your communications.",
+        "hint": "The list comes from your communications. Up to 20 people; an email is required.",
+        "limit": "Up to 20 people.",
+        "none": "No people with an email in your communications yet; they will appear after a collection.",
+        "add": "Add a subordinate: name or email",
+        "needsEmail": "email required",
+        "remove": "Remove the subordinate"
+      }
+    },
+    "level": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "thread": "Thread",
+      "meeting": "Meeting"
+    },
+    "days": "{count, plural, one {# day} other {# days}}",
+    "filterPersonTopic": "Person or topic",
+    "meetings": {
+      "upload": "Upload a meeting",
+      "uploadTitle": "Upload a meeting",
+      "uploadAction": "Upload",
+      "chooseFile": "Drop an audio file here or choose a file",
+      "limits": "mp3, m4a, wav, ogg, opus · up to {maxHours} h and {maxMb} MB",
+      "hint": "The recording goes to the recogniser and the model. The transcript is not stored; the summary and commitments stay in the memory.",
+      "field": {
+        "title": "Title",
+        "time": "Date and time",
+        "language": "Language"
+      },
+      "language": {
+        "ru": "Russian",
+        "en": "English",
+        "auto": "Detect"
+      },
+      "queued": "The meeting is queued",
+      "openAudio": "Open the recording",
+      "retry": "Retry",
+      "status": {
+        "queued": "In the queue",
+        "transcribing": "Transcribing",
+        "summarizing": "Preparing the summary",
+        "ready": "Ready",
+        "failed": "Error",
+        "cancelled": "Cancelled"
+      },
+      "error": {
+        "asr": "transcription failed",
+        "model": "the model is unavailable",
+        "timeout": "timed out",
+        "quota": "no space left",
+        "cancelled": "cancelled"
+      },
+      "fileProblem": {
+        "format": "This is not audio. Upload mp3, m4a, wav, ogg or opus.",
+        "size": "The file is larger than {maxMb} MB — choose a recording shorter than {maxHours} h.",
+        "duration": "The recording is longer than {maxHours} h — choose a shorter one."
+      },
+      "queue": {
+        "summary": "{count, plural, one {# meeting in the queue} other {# meetings in the queue}} · one is processed",
+        "position": "{position} of {total}",
+        "eta": "about {minutes} min"
+      },
+      "proposals": "Proposed commitments",
+      "proposal": {
+        "saved": "saved",
+        "skipped": "skipped",
+        "take": "Take the proposal",
+        "text": "Commitment text",
+        "mine": "I owe",
+        "moment": "moment of the recording",
+        "saveSelected": "Save selected",
+        "skip": "Skip",
+        "savedCount": "{count, plural, one {# commitment saved} other {# commitments saved}}",
+        "subordinate": "{name} is a subordinate: the commitment will be saved as «subordinates owe».",
+        "newPerson": "New person",
+        "person": "The person owes"
+      },
+      "addPerson": "Add «{name}»",
+      "note": {
+        "deleteText": "The note, its audio and its commitments will be deleted. The space is freed."
+      }
+    },
+    "morePeople": "{count, plural, one {# more person: {names}} other {# more people: {names}}}",
+    "moreTopics": "{count, plural, one {# more topic: {names}} other {# more topics: {names}}}"
+  },
+  "memory": {
+    "title": "Memory",
+    "lead": "What your agent remembers about you. It saves facts in conversations; you can edit, delete or add records.",
+    "search": "Search memory",
+    "add": "Add record",
+    "clear": "Clear all",
+    "clearTitle": "Clear the memory?",
+    "clearText": "All records will be deleted. The agent will stop using them from the next message.",
+    "clearConfirm": "Clear all",
+    "empty": "The memory is empty",
+    "emptyHint": "Tell the agent what to remember, or add a record.",
+    "notFound": "Nothing found",
+    "fromChat": "from a conversation",
+    "manual": "added manually",
+    "editTitle": "Edit record",
+    "text": "Text",
+    "pinned": "Always keep in mind"
+  },
+  "tasks": {
+    "memory": {
+      "memory_collect": "Communications collection",
+      "memory_digest_day": "Daily digest",
+      "memory_digest_week": "Weekly digest",
+      "memory_collect_text": "Mail and messengers",
+      "memory_digest_day_text": "Commitments for today",
+      "memory_digest_week_text": "Commitments for the week",
+      "configure": "Configure",
+      "pause": "Pause",
+      "collected": "Messages: {messages}, new notes: {notes}",
+      "items": "{count, plural, one {# item} other {# items}}",
+      "nothing": "Nothing to remind of",
+      "nothingNew": "Nothing new",
+      "truncated": "Not read for the volume: {chats}",
+      "truncatedChat": "{chat} — the latest {count} read",
+      "rateLimited": "The source limits the rate of requests: the next run repeats",
+      "busy": "The previous collection is still going: the run was skipped"
+    }
+  },
+  "admin": {
+    "comm": {
+      "intervals": "Collection intervals",
+      "intervalsHint": "The intervals the memory collector offers to the users; a new task takes the default one.",
+      "defaultInterval": "Default interval",
+      "title": "Memory of communications",
+      "lead": "Users switch the collection of their mail and messengers on themselves, after their consent.",
+      "enabled": "Allow the memory of communications",
+      "retention": "Retention of notes",
+      "retentionHint": "The monthly records and the mail threads. Daily and weekly records are kept until the compaction.",
+      "model": "Model of the collection",
+      "notChosen": "Not chosen",
+      "modelMissing": "Without a model the collection does not run.",
+      "limit": "Monthly limit per user",
+      "limitHint": "When it is spent the collection pauses until next month; digests keep working. 0 — no limit.",
+      "collectTitle": "Collection",
+      "runTimeout": "Time for one batch",
+      "minutes": "minutes",
+      "runTimeoutHint": "How long the collector works on one batch of messages before the batch counts as failed. Applies to batches started after saving.",
+      "batchThreads": "Threads in a batch",
+      "batchThreadsHint": "Fewer threads make a batch shorter so it fits its time; more threads mean fewer runs of the model. Applies from the next collection run.",
+      "byDefault": "Default: {value} (setting of the installation)",
+      "reset": "Reset to default",
+      "sources": "Sources of communications",
+      "sourcesHint": "A personal MCP server becomes a source when an adapter exists for it.",
+      "server": "MCP server",
+      "adapter": "Adapter",
+      "gives": "Gives",
+      "isSource": "Source",
+      "unpublished": "not published",
+      "usage": "Usage this month",
+      "enabledUsers": "Collection switched on",
+      "notes": "Notes",
+      "runs": "Runs",
+      "cost": "Cost",
+      "user": "User",
+      "embeddings": "Model of the search by meaning",
+      "embeddingsHint": "An embeddings model of a connection. After a change the vectors are recounted in the background.",
+      "wordsOnly": "The search works by words only: choose an embeddings model.",
+      "noVectors": "The database has no vector extension: the search works by words only.",
+      "thinkingOff": "Switch thinking off",
+      "thinkingWay": "Way",
+      "thinkingChatTemplate": "chat_template_kwargs — Qwen behind vLLM or LiteLLM",
+      "thinkingReasoningEffort": "reasoning_effort = none — OpenAI-compatible",
+      "thinkingHint": "It applies to the collection and the compaction: every request gets a parameter that switches thinking off. In the chat the model works as before.",
+      "thinkingAllowHint": "Off — no parameter is sent, the model works with the default of the provider.",
+      "thinkingProvider": "The own parameter of the provider: thinking with the value disabled.",
+      "thinkingGigachat": "The public GigaChat API does not support managing the thinking.",
+      "thinkingNoReasoning": "The model does not support reasoning.",
+      "months": "mo.",
+      "compactModel": "Model of the compaction",
+      "compactModelHint": "Empty — the model of the collection.",
+      "use": {
+        "month": "Month",
+        "users": "Users",
+        "activeUsers": "{count} active",
+        "records": "Records",
+        "levelsShort": "D {day} · W {week} · M {month} · T {thread} · Mt {meeting}",
+        "compaction": "Compaction",
+        "ratio": "×{ratio}",
+        "ratioHint": "{in} → {out} characters",
+        "costTitle": "Cost",
+        "costSplit": "Collect {collect} · compact {compact} · meetings {meetings}",
+        "broken": "Compaction broken",
+        "brokenFilter": "Show only these users",
+        "charts": {
+          "cost": "Cost, $",
+          "volume": "Messages and records",
+          "levels": "Records by level",
+          "meetings": "Compacted voice recordings"
+        },
+        "series": {
+          "collect": "Collection",
+          "compact": "Compaction",
+          "messages": "Messages",
+          "created": "Records created",
+          "meetingRecords": "Meeting records",
+          "meetingMinutes": "Minutes"
+        },
+        "collectBlock": "Collection",
+        "outcomes": {
+          "ok": "Done",
+          "busy": "Busy",
+          "rate_limited": "Rate limited",
+          "source_access": "No access",
+          "timeout": "Timeout",
+          "error": "Error"
+        },
+        "bySource": "Messages read by source",
+        "compactBlock": "Compaction",
+        "lastNight": "Last night: {date}",
+        "okCount": "Succeeded: {count}",
+        "failedCount": "Failed: {count}",
+        "commitmentsBlock": "Commitments",
+        "commitmentsOpen": "Open: {count}",
+        "commitmentsClosed": "Closed this month: {count}",
+        "commitmentsOverdue": "Overdue: {count}",
+        "cols": {
+          "user": "User",
+          "notes": "Records",
+          "runs": "Runs",
+          "lastCollect": "Last collection",
+          "costCollect": "Cost of collection",
+          "costCompact": "Cost of compaction",
+          "limit": "Limit",
+          "lastCompact": "Last compaction",
+          "openCommitments": "Open",
+          "meetings": "Meetings",
+          "meetingMinutes": "Minutes"
+        },
+        "noData": "No data for this month",
+        "chip": "Only {email}",
+        "chipClear": "Show everyone",
+        "shares": "{count} · {pct} %",
+        "chips": {
+          "lastNight": "Last night",
+          "ok": "Succeeded",
+          "failed": "Failed",
+          "open": "Open",
+          "closed": "Closed this month",
+          "overdue": "Overdue",
+          "meetingCount": "Meetings",
+          "meetingMinutes": "Minutes",
+          "meetingCost": "Cost",
+          "meetingFailed": "Failed"
+        },
+        "meetingsBlock": "Meetings"
+      },
+      "tabs": {
+        "settings": "Settings",
+        "stats": "Statistics"
+      },
+      "thinkingWayInConnection": "The way to switch thinking off is set in the model connection."
+    }
+  },
+  "chat": {
+    "commitments": {
+      "show": "Show commitments",
+      "hide": "Collapse",
+      "empty": "No open commitments",
+      "all": "All commitments",
+      "count": "{count, plural, one {# commitment} other {# commitments}}",
+      "subordinates": "Subordinates",
+      "subordinatesHint": "Shows the commitments of subordinates; the collection is set in Memory."
+    }
+  }
+}
