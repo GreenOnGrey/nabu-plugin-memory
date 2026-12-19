@@ -488,8 +488,18 @@ func TestSourcesProxyCoreCatalog(t *testing.T) {
 	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
 	tok := env.token(uuid.New())
 	status, out := env.json(http.MethodGet, "/comm/sources", tok, nil)
-	if status != http.StatusOK || len(out["items"].([]any)) != 1 || len(out["adapters"].([]any)) != 3 {
+	if status != http.StatusOK || len(out["items"].([]any)) != 1 {
 		t.Fatalf("sources proxy: %d %+v", status, out)
+	}
+	adapters := out["adapters"].([]any)
+	for _, want := range []string{"gmail", "mail", "vkworkspace"} {
+		found := false
+		for _, a := range adapters {
+			found = found || a == want
+		}
+		if !found {
+			t.Fatalf("sources adapters missing %s: %+v", want, adapters)
+		}
 	}
 	if gotMethod != http.MethodGet || gotPath != "/internal/v1/plugins/memory/sources" || gotAuth != "Bearer secret" {
 		t.Fatalf("core sources call: %s %s %s", gotMethod, gotPath, gotAuth)
@@ -1302,5 +1312,45 @@ func TestReconcileTaskJobsAfterMigration(t *testing.T) {
 	var pausedJob *uuid.UUID
 	if err := env.pool.QueryRow(context.Background(), `SELECT job_id FROM memory_tasks WHERE user_id=$1 AND kind='digest_week'`, uid).Scan(&pausedJob); err != nil || pausedJob != nil {
 		t.Fatalf("paused task must not get a job: %v %v", pausedJob, err)
+	}
+}
+
+func TestMutedGroupsUsesSourceProxy(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotArgs map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		var in struct {
+			Args json.RawMessage `json:"args"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		_ = json.Unmarshal(in.Args, &gotArgs)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": `{"chats":[{"chat_sn":"1@chat.agent","name":"Alerts","notifications_enabled":false},{"chat_sn":"2@chat.agent","name":"General","notifications_enabled":true}],"next_cursor":""}`})
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	itemID := uuid.New()
+	status, out := env.json(http.MethodGet, "/comm/sources/"+itemID.String()+"/muted-groups?q=alert", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("muted groups: %d %+v", status, out)
+	}
+	items := out["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["chatSn"] != "1@chat.agent" || items[0].(map[string]any)["name"] != "Alerts" {
+		t.Fatalf("muted groups answer: %+v", out)
+	}
+	if gotPath != "/internal/v1/plugins/memory/sources/"+itemID.String()+"/tools/messenger-list-chats" || gotAuth != "Bearer secret" {
+		t.Fatalf("core call: %s %s", gotPath, gotAuth)
+	}
+	if gotArgs["name_query"] != "alert" {
+		t.Fatalf("source args: %+v", gotArgs)
+	}
+	if status, _ := env.request(http.MethodGet, "/comm/sources/not-a-uuid/muted-groups", tok, nil); status != http.StatusBadRequest {
+		t.Fatalf("bad item status %d", status)
 	}
 }

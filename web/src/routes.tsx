@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { loadRuntimeConfig } from "./api/base";
 import { MemoryPage } from "./pages/Memory";
 import { CommAdmin } from "./pages/admin/Comm";
 
@@ -14,5 +16,10 @@ export interface PluginHostContext {
 
 /** FTR.NAB.MEM-0004: the memory section content moved from nabu-web. */
 export default function Routes({ admin }: PluginHostContext) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void loadRuntimeConfig().finally(() => setReady(true));
+  }, []);
+  if (!ready) return null;
   return <main className={admin ? "main" : "nbody"}>{admin ? <CommAdmin /> : <MemoryPage />}</main>;
 }

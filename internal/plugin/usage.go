@@ -12,6 +12,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
+	"github.com/GreenOnGrey/nabu-plugin-memory/internal/collect"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -303,32 +305,81 @@ func (s *CommStore) UsageDailyHTTP(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// AdminSourcesHTTP proxies the core MCP catalog sources of communications
-// (FTR.NAB.MEM-0004 R9); the catalog and adapters remain in the core until moved.
-func (s *CommStore) AdminSourcesHTTP(w http.ResponseWriter, _ *http.Request) error {
+// sourceItem is a catalog MCP server as the administration of communications
+// shows it.
+type sourceItem struct {
+	ID          uuid.UUID        `json:"id"`
+	Name        string           `json:"name"`
+	Title       string           `json:"title"`
+	Mode        string           `json:"mode"`
+	Adapter     *string          `json:"adapter"`
+	CommSource  bool             `json:"commSource"`
+	Published   bool             `json:"published"`
+	Tools       []string         `json:"tools,omitempty"`
+	CommSources []collect.Source `json:"commSources"`
+}
+
+func (s *CommStore) coreSources(ctx context.Context) ([]sourceItem, error) {
 	if s.CoreURL == "" || s.Secret == "" {
-		return badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
+		return nil, badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
 	}
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources", nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Secret)
 	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
-		return badCode(http.StatusBadGateway, "core_api_unavailable", "core catalog API: "+err.Error())
+		return nil, badCode(http.StatusBadGateway, "core_api_unavailable", "core catalog API: "+err.Error())
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode >= 400 {
-		return badCode(http.StatusBadGateway, "core_api_error", fmt.Sprintf("core catalog API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
+		return nil, badCode(http.StatusBadGateway, "core_api_error", fmt.Sprintf("core catalog API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw))))
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(raw)
+	var out struct {
+		Items []sourceItem `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, badCode(http.StatusBadGateway, "core_api_error", "core catalog API returned invalid JSON")
+	}
+	return out.Items, nil
+}
+
+// AdminSourcesHTTP lists the core MCP catalog sources of communications
+// (FTR.NAB.MEM-0004 R9). The adapters belong to the plugin; the catalog items
+// stay in the core.
+func (s *CommStore) AdminSourcesHTTP(w http.ResponseWriter, r *http.Request) error {
+	items, err := s.coreSources(r.Context())
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].CommSources = []collect.Source{}
+		if items[i].Adapter == nil {
+			continue
+		}
+		ad, ok := collect.Get(*items[i].Adapter)
+		if !ok {
+			continue
+		}
+		for _, src := range ad.Sources() {
+			if src.Title == "" {
+				src.Title = items[i].Title
+				if src.Title == "" {
+					src.Title = items[i].Name
+				}
+			}
+			items[i].CommSources = append(items[i].CommSources, src)
+		}
+	}
+	writeJSON(w, map[string]any{"items": items, "adapters": collect.Kinds()})
 	return nil
 }
 
-// PatchAdminSourceHTTP proxies PATCH /comm/sources/{id} to the core catalog.
+// PatchAdminSourceHTTP marks a catalog item as a source of communications
+// (FTR.NAB.MEM-0004 R9): the adapter is checked against the plugin adapters
+// and the item tools, then the core catalog stores the choice.
 func (s *CommStore) PatchAdminSourceHTTP(w http.ResponseWriter, r *http.Request) error {
 	if s.CoreURL == "" || s.Secret == "" {
 		return badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
@@ -340,8 +391,47 @@ func (s *CommStore) PatchAdminSourceHTTP(w http.ResponseWriter, r *http.Request)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return bad(http.StatusBadRequest, "invalid JSON body")
 	}
+	if in.Adapter != nil && *in.Adapter != "" {
+		if _, ok := collect.Get(*in.Adapter); !ok {
+			return badCode(http.StatusConflict, "comm_adapter_missing", "there is no adapter "+*in.Adapter+" for sources of communications")
+		}
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return bad(http.StatusBadRequest, "id is a UUID")
+	}
+	items, err := s.coreSources(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.ID != id {
+			continue
+		}
+		adapter := item.Adapter
+		if in.Adapter != nil {
+			adapter = in.Adapter
+			if *adapter == "" {
+				adapter = nil
+			}
+		}
+		marked := item.CommSource
+		if in.CommSource != nil {
+			marked = *in.CommSource
+		}
+		if marked && (adapter == nil || item.Mode != "personal") {
+			return badCode(http.StatusConflict, "comm_adapter_missing", "only a personal MCP server with an adapter can be a source of communications")
+		}
+		if marked && adapter != nil && len(item.Tools) > 0 {
+			ad, _ := collect.Get(*adapter)
+			if err := ad.CheckTools(item.Tools); err != nil {
+				return badCode(http.StatusConflict, "comm_source_tools_missing", "the server cannot be a source of communications: "+err.Error())
+			}
+		}
+		break
+	}
 	body, _ := json.Marshal(in)
-	req, err := http.NewRequest(http.MethodPatch, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources/"+chi.URLParam(r, "id"), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPatch, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources/"+chi.URLParam(r, "id"), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
