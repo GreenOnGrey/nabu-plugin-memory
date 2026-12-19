@@ -315,15 +315,24 @@ type sourceItem struct {
 	Adapter     *string          `json:"adapter"`
 	CommSource  bool             `json:"commSource"`
 	Published   bool             `json:"published"`
+	Connected   bool             `json:"connected,omitempty"`
 	Tools       []string         `json:"tools,omitempty"`
 	CommSources []collect.Source `json:"commSources"`
 }
 
 func (s *CommStore) coreSources(ctx context.Context) ([]sourceItem, error) {
+	return s.coreSourcesFor(ctx, uuid.Nil)
+}
+
+func (s *CommStore) coreSourcesFor(ctx context.Context, uid uuid.UUID) ([]sourceItem, error) {
 	if s.CoreURL == "" || s.Secret == "" {
 		return nil, badCode(http.StatusServiceUnavailable, "core_api_unavailable", "core catalog API is not configured")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.CoreURL, "/")+"/internal/v1/plugins/memory/sources", nil)
+	url := strings.TrimRight(s.CoreURL, "/") + "/internal/v1/plugins/memory/sources"
+	if uid != uuid.Nil {
+		url += "?userId=" + uid.String()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}

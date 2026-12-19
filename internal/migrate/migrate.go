@@ -4,6 +4,7 @@ package migrate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -82,6 +83,53 @@ func Run(ctx context.Context, sourceDSN, targetDSN string) error {
 	if err := copyMemoryTaskRuns(ctx, src, dst); err != nil {
 		return err
 	}
+	if err := copySettings(ctx, src, dst); err != nil {
+		return err
+	}
+	return nil
+}
+
+// copySettings brings the instance settings of the old memory over to the
+// plugin: the communications settings and the collection intervals
+// (FTR.NAB.MEM-0004 R3). thinkingOff becomes the boolean switch of the plugin.
+func copySettings(ctx context.Context, src, dst *pgx.Conn) error {
+	exists, err := tableExistsAnywhere(ctx, src, "public", "settings")
+	if err != nil || !exists {
+		return err
+	}
+	rows, err := src.Query(ctx, `SELECT key, value FROM settings WHERE key IN ('comm', 'memory_collect')`)
+	if err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var key string
+		var raw []byte
+		if err := rows.Scan(&key, &raw); err != nil {
+			return fmt.Errorf("settings scan: %w", err)
+		}
+		if key == "comm" {
+			var cfg map[string]any
+			if json.Unmarshal(raw, &cfg) == nil {
+				if way, ok := cfg["thinkingOff"].(string); ok {
+					cfg["thinkingOff"] = way != "" && way != "allow"
+					if b, err := json.Marshal(cfg); err == nil {
+						raw = b
+					}
+				}
+			}
+		}
+		if _, err := dst.Exec(ctx, `INSERT INTO plugin_settings (key, value) VALUES ($1, $2::jsonb)
+			ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, key, string(raw)); err != nil {
+			return fmt.Errorf("settings %s: %w", key, err)
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	slog.Info("migration: instance settings copied", "rows", n)
 	return nil
 }
 

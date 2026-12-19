@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/GreenOnGrey/nabu-plugin-memory/internal/collect"
 )
 
 // CommChoice names a model of a core model connection (the key is never sent
@@ -203,32 +207,128 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 
 // CommStateHTTP serves GET /comm/state (FTR.NAB.CMN-0003 tech §3.1).
 func (s *CommStore) CommStateHTTP(w http.ResponseWriter, r *http.Request) error {
-	uid := userID(claimsFrom(r.Context()))
-	settings, err := (&MemoryStore{Pool: s.Pool}).commSettings(r.Context())
+	ctx := r.Context()
+	uid := userID(claimsFrom(ctx))
+	settings, err := (&MemoryStore{Pool: s.Pool}).commSettings(ctx)
 	if err != nil {
 		return err
 	}
 	var consentAt any
-	notes, open := 0, 0
-	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
+	notes, open, activeMeetings, queuedMeetings := 0, 0, 0, 0
+	var compactAt *time.Time
+	var taskEnabled bool
+	var taskStatus string
+	var pauseKind *string
+	var nextRunAt *time.Time
+	var taskSettings []byte
+	var taskFound bool
+	err = s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		var at any
-		_ = tx.QueryRow(r.Context(), `SELECT consent_at FROM comm_settings WHERE user_id=$1`, uid).Scan(&at)
+		_ = tx.QueryRow(ctx, `SELECT consent_at FROM comm_settings WHERE user_id=$1`, uid).Scan(&at)
 		consentAt = at
-		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM comm_notes WHERE user_id=$1`, uid).Scan(&notes); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM comm_notes WHERE user_id=$1`, uid).Scan(&notes); err != nil {
 			return err
 		}
-		return tx.QueryRow(r.Context(), `SELECT count(*) FROM commitments WHERE user_id=$1 AND state='open'`, uid).Scan(&open)
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM commitments WHERE user_id=$1 AND state='open'`, uid).Scan(&open); err != nil {
+			return err
+		}
+		_ = tx.QueryRow(ctx, `SELECT last_at FROM comm_compact_state WHERE user_id=$1`, uid).Scan(&compactAt)
+		_ = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('transcribing','summarizing')),
+			count(*) FILTER (WHERE status='queued') FROM comm_meetings WHERE user_id=$1`, uid).Scan(&activeMeetings, &queuedMeetings)
+		err := tx.QueryRow(ctx, `SELECT enabled, COALESCE(status,'off'), pause_kind, next_run_at, settings
+			FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).
+			Scan(&taskEnabled, &taskStatus, &pauseKind, &nextRunAt, &taskSettings)
+		if err == nil {
+			taskFound = true
+		} else if err != pgx.ErrNoRows {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	writeJSON(w, map[string]any{
+	counts := map[string]int{"notes": notes, "openCommitments": open}
+	out := map[string]any{
 		"allowed": settings.Enabled, "available": settings.Enabled || consentAt != nil,
 		"consentAt": consentAt, "retentionMonths": settings.RetentionMonths, "retentionDays": settings.RetentionDays,
-		"semantic": settings.Semantic, "sources": []any{}, "collect": map[string]any{"status": "off"},
-		"counts":  map[string]int{"notes": notes, "openCommitments": open},
-		"compact": map[string]any{"lastAt": nil}, "subordinates": map[string]any{"enabled": false, "count": 0},
-		"meetings": map[string]any{"enabled": false, "active": 0, "queued": 0},
-	})
+		"semantic": settings.Enabled && settings.Semantic, "sources": []any{},
+		"collect":      map[string]any{"status": "off", "pauseKind": nil, "nextRunAt": nil, "backfill": nil, "budgetUsedPct": 0},
+		"counts":       counts,
+		"compact":      map[string]any{"lastAt": compactAt},
+		"subordinates": map[string]any{"enabled": false, "count": 0},
+		"meetings":     map[string]any{"enabled": false, "active": activeMeetings, "queued": queuedMeetings},
+	}
+	if !settings.Enabled {
+		writeJSON(w, out)
+		return nil
+	}
+	// The collection task settings drive the collect state, the chosen
+	// sources and the subordinates block (FTR.NAB.CMN-0003 R13, R14).
+	var taskSet struct {
+		Sources []struct {
+			ItemID uuid.UUID `json:"itemId"`
+			Source string    `json:"source"`
+		} `json:"sources"`
+		Subordinates struct {
+			Enabled bool              `json:"enabled"`
+			People  []json.RawMessage `json:"people"`
+		} `json:"subordinates"`
+	}
+	if taskFound && len(taskSettings) > 0 {
+		_ = json.Unmarshal(taskSettings, &taskSet)
+	}
+	collectState := map[string]any{"status": "off", "pauseKind": nil, "nextRunAt": nil, "backfill": nil, "budgetUsedPct": 0}
+	if taskFound && taskEnabled && taskStatus != "" && taskStatus != "off" {
+		collectState["status"] = taskStatus
+		collectState["pauseKind"] = pauseKind
+		collectState["nextRunAt"] = nextRunAt
+	}
+	out["collect"] = collectState
+	out["subordinates"] = map[string]any{"enabled": taskSet.Subordinates.Enabled, "count": len(taskSet.Subordinates.People)}
+	type sourceKey struct {
+		item uuid.UUID
+		src  string
+	}
+	enabledSources := map[sourceKey]bool{}
+	if taskFound && taskEnabled && taskStatus != "off" {
+		for _, src := range taskSet.Sources {
+			enabledSources[sourceKey{src.ItemID, src.Source}] = true
+		}
+	}
+	sources := []map[string]any{}
+	if items, err := s.coreSourcesFor(ctx, uid); err == nil {
+		for _, item := range items {
+			if !item.CommSource || !item.Published || item.Adapter == nil {
+				continue
+			}
+			ad, ok := collect.Get(*item.Adapter)
+			if !ok {
+				continue
+			}
+			for _, src := range ad.Sources() {
+				title := src.Title
+				if title == "" {
+					title = item.Title
+					if title == "" {
+						title = item.Name
+					}
+				}
+				sources = append(sources, map[string]any{
+					"itemId": item.ID, "source": src.Key, "title": title, "connected": item.Connected,
+					"enabled": enabledSources[sourceKey{item.ID, src.Key}],
+				})
+			}
+		}
+	}
+	meetingsEnabled := s.CoreURL != "" && s.Secret != "" && (settings.Model != nil || settings.CompactModel != nil)
+	out["meetings"] = map[string]any{"enabled": meetingsEnabled, "active": activeMeetings, "queued": queuedMeetings}
+	if meetingsEnabled {
+		sources = append(sources, map[string]any{
+			"itemId": uuid.Nil, "source": "meeting", "title": "Meetings", "connected": true, "enabled": true,
+		})
+	}
+	out["sources"] = sources
+	writeJSON(w, out)
 	return nil
 }
