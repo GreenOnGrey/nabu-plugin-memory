@@ -166,6 +166,9 @@ func (s *MemoryStore) PatchSettingsHTTP(w http.ResponseWriter, r *http.Request) 
 		st.MonthlyLimitUSD = v
 	}
 	if raw, ok := body["thinkingOff"]; ok {
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return badCode(http.StatusUnprocessableEntity, "invalid_thinking_off", "thinkingOff must be true or false")
+		}
 		var b bool
 		if err := json.Unmarshal(raw, &b); err != nil {
 			return badCode(http.StatusUnprocessableEntity, "invalid_thinking_off", "thinkingOff must be true or false")
