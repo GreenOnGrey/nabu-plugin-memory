@@ -126,6 +126,7 @@ func (s *CommStore) CommStateHTTP(w http.ResponseWriter, r *http.Request) error 
 		"compact": map[string]any{"lastAt": nil}, "subordinates": map[string]any{"enabled": false, "count": 0},
 		"meetings": map[string]any{"enabled": false, "active": 0, "queued": 0},
 	})
+	return nil
 }
 
 type TagList struct {
