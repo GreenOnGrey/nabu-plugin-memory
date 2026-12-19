@@ -423,6 +423,42 @@ func TestCollectJobCreatesBatchesFromPluginAdapters(t *testing.T) {
 	}
 }
 
+func TestCollectSkipsDisconnectedSource(t *testing.T) {
+	collect.Register(&fakeSourceAdapter{})
+	disconnected := uuid.New()
+	connected := uuid.New()
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/v1/plugins/memory/sources" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[` +
+			`{"id":"` + disconnected.String() + `","name":"gmail","title":"Gmail","mode":"personal","adapter":"gmail","commSource":true,"published":true,"connected":false},` +
+			`{"id":"` + connected.String() + `","name":"mail","title":"Mail","mode":"personal","adapter":"fakesrc","commSource":true,"published":true,"connected":true}` +
+			`]}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
+		uid, `{"sources":[{"itemId":"`+disconnected.String()+`","source":"fakesrc"},{"itemId":"`+connected.String()+`","source":"fakesrc"}],"interval":"1h"}`)
+	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
+		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
+	})
+	if status != http.StatusOK || out["result"] != "ok" || out["batches"].(float64) != 1 {
+		t.Fatalf("collect with disconnected source: %d %+v", status, out)
+	}
+	var n int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_batches WHERE user_id=$1 AND item_id=$2`, uid, disconnected).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("disconnected source batches: %d %v", n, err)
+	}
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_batches WHERE user_id=$1 AND item_id=$2`, uid, connected).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("connected source batches: %d %v", n, err)
+	}
+}
+
 func TestPurgeRetentionKeepsArchivedAndOpenCommitments(t *testing.T) {
 	env := testEnvWith(t, nil)
 	uid := uuid.New()

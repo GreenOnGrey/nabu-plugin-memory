@@ -62,10 +62,21 @@ func (s *CommStore) tickCollection(ctx context.Context, uid uuid.UUID) (batches,
 	if err != nil {
 		return 0, 0, err
 	}
+	connected := map[uuid.UUID]bool{}
+	if items, err := s.coreSourcesFor(ctx, uid); err == nil {
+		for _, item := range items {
+			connected[item.ID] = item.Connected
+		}
+	}
 	now := time.Now().UTC()
 	for _, ref := range sources {
 		ad, ok := adapterForSource(ref.Source)
 		if !ok {
+			continue
+		}
+		// A source selected earlier but not connected (or disconnected since) is
+		// skipped: the other sources of the task keep collecting (R17).
+		if isConnected, exists := connected[ref.ItemID]; exists && !isConnected {
 			continue
 		}
 		var cursor string
