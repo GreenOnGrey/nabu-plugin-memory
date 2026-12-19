@@ -17,7 +17,11 @@ import (
 // nabu-core (FTR.NAB.CMN-0003, FTR.NAB.MEM-0004): notes and commitments.
 // Every query runs in a transaction with nabu.user_id set, so the RLS
 // policies of the plugin database hide other users.
-type CommStore struct{ Pool *pgxpool.Pool }
+type CommStore struct {
+	Pool    *pgxpool.Pool
+	CoreURL string
+	Secret  string
+}
 
 func (s *CommStore) asUser(ctx context.Context, uid uuid.UUID, fn func(pgx.Tx) error) error {
 	tx, err := s.Pool.Begin(ctx)

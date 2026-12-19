@@ -15,6 +15,7 @@ Implemented in this repository:
 - user lifecycle events (`user.archived`, `user.restored`, `user.purged`) with data preservation on archive;
 - database schema migrations and the idempotent `migrate-data` job with checksum ledger;
 - `verify-data` mode that compares every source memory table with the plugin database and the migration ledger (the gate before removing the old core tables/routes and before enabling the plugin on a fresh cutover);
+- memory tasks synchronised with the core `plugin_jobs` API (create/pause/update by task settings);
 - `memory.embed` job that computes note vectors through the core model gateway (no provider keys in the plugin);
 - React Module Federation remote served under `/plugins/memory/ui/`.
 

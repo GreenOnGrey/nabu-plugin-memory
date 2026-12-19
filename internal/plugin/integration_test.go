@@ -742,3 +742,92 @@ func TestMCPCollectorTools(t *testing.T) {
 		t.Fatalf("linked commitment note: %v %v", linkedNote, err)
 	}
 }
+
+func TestMemoryTaskSyncsCorePluginJobs(t *testing.T) {
+	type call struct {
+		method, path, auth string
+		body               map[string]any
+	}
+	var calls []call
+	jobID := uuid.New()
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls = append(calls, call{method: r.Method, path: r.URL.Path, auth: r.Header.Get("Authorization"), body: body})
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"` + jobID.String() + `"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+
+	// Switching the collection task on creates memory.collect in the core.
+	status, task := env.json(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{
+		"enabled": true, "settings": map[string]any{"interval": "4h"},
+	})
+	if status != http.StatusOK || task["status"] != "active" {
+		t.Fatalf("enable collect: %d %+v", status, task)
+	}
+	if len(calls) != 1 || calls[0].method != http.MethodPost || calls[0].path != "/internal/v1/plugins/memory/jobs" || calls[0].auth != "Bearer secret" {
+		t.Fatalf("create call: %+v", calls)
+	}
+	if calls[0].body["kind"] != "memory.collect" || calls[0].body["schedule"] != "0 */4 * * *" || calls[0].body["userId"] != uid.String() {
+		t.Fatalf("create body: %+v", calls[0].body)
+	}
+	var storedJob *uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `SELECT job_id FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).Scan(&storedJob); err != nil || storedJob == nil || *storedJob != jobID {
+		t.Fatalf("stored job id: %v %v", storedJob, err)
+	}
+
+	// Switching it off pauses the same job and keeps its id.
+	status, _ = env.json(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{"enabled": false})
+	if status != http.StatusOK {
+		t.Fatalf("disable collect status %d", status)
+	}
+	if len(calls) != 2 || calls[1].method != http.MethodPatch || calls[1].path != "/internal/v1/plugins/memory/jobs/"+jobID.String() || calls[1].body["state"] != "paused" {
+		t.Fatalf("pause call: %+v", calls[1])
+	}
+	if err := env.pool.QueryRow(context.Background(), `SELECT job_id FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).Scan(&storedJob); err != nil || storedJob == nil || *storedJob != jobID {
+		t.Fatalf("job id after pause: %v %v", storedJob, err)
+	}
+
+	// Switching it on again updates the schedule of the same job.
+	status, _ = env.json(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{
+		"enabled": true, "settings": map[string]any{"interval": "15m"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("re-enable collect status %d", status)
+	}
+	if len(calls) != 3 || calls[2].method != http.MethodPatch || calls[2].body["state"] != "active" || calls[2].body["schedule"] != "*/15 * * * *" {
+		t.Fatalf("update call: %+v", calls[2])
+	}
+
+	// Daily digest maps to memory.digest with the chosen time and days.
+	status, _ = env.json(http.MethodPatch, "/memory-tasks/digest_day", tok, map[string]any{
+		"enabled": true, "settings": map[string]any{"time": "08:30", "days": []int{1, 3, 5}},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("enable digest_day status %d", status)
+	}
+	last := calls[len(calls)-1]
+	if last.method != http.MethodPost || last.body["kind"] != "memory.digest" || last.body["schedule"] != "30 8 * * 1,3,5" {
+		t.Fatalf("digest call: %+v", last)
+	}
+	// Weekly digest uses the weekday.
+	status, _ = env.json(http.MethodPatch, "/memory-tasks/digest_week", tok, map[string]any{
+		"enabled": true, "settings": map[string]any{"time": "10:15", "weekday": 1},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("enable digest_week status %d", status)
+	}
+	last = calls[len(calls)-1]
+	if last.method != http.MethodPost || last.body["kind"] != "memory.digest" || last.body["schedule"] != "15 10 * * 1" {
+		t.Fatalf("weekly call: %+v", last)
+	}
+}
