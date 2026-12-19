@@ -52,10 +52,10 @@ type NoteView struct {
 	TimePrecision string    `json:"timePrecision"`
 	MessageCount  int       `json:"messageCount"`
 	UserEdited    bool      `json:"userEdited"`
-	Messages      []NoteMsg `json:"messages,omitempty"`
-	People        []TagRef  `json:"people,omitempty"`
-	Topics        []TagRef  `json:"topics,omitempty"`
-	Commitments   []Commit  `json:"commitments,omitempty"`
+	Messages      []NoteMsg `json:"messages"`
+	People        []TagRef  `json:"people"`
+	Topics        []TagRef  `json:"topics"`
+	Commitments   []Commit  `json:"commitments"`
 }
 
 type NoteMsg struct {
@@ -139,6 +139,12 @@ func (s *CommStore) ListNotesHTTP(w http.ResponseWriter, r *http.Request) error 
 }
 
 func (s *CommStore) tagsOf(ctx context.Context, tx pgx.Tx, uid, noteID uuid.UUID, n *NoteView) error {
+	if n.People == nil {
+		n.People = []TagRef{}
+	}
+	if n.Topics == nil {
+		n.Topics = []TagRef{}
+	}
 	rows, err := tx.Query(ctx, `SELECT t.kind, t.tag_id,
 		COALESCE(p.name, p.email, tp.name, '')
 		FROM comm_note_tags t
@@ -186,6 +192,7 @@ func (s *CommStore) GetNoteHTTP(w http.ResponseWriter, r *http.Request) error {
 		if err := s.tagsOf(r.Context(), tx, uid, id, &n); err != nil {
 			return err
 		}
+		n.Messages = []NoteMsg{}
 		rows, err := tx.Query(r.Context(), `SELECT message_id, author, sent_at, title, url FROM comm_note_messages
 			WHERE user_id=$1 AND note_id=$2 ORDER BY sent_at NULLS LAST, message_id LIMIT 500`, uid, id)
 		if err != nil {
@@ -205,6 +212,9 @@ func (s *CommStore) GetNoteHTTP(w http.ResponseWriter, r *http.Request) error {
 		cs, err := s.commitments(r.Context(), tx, uid, "AND note_id=$2", id)
 		if err != nil {
 			return err
+		}
+		if cs == nil {
+			cs = []Commit{}
 		}
 		n.Commitments = cs
 		return nil
