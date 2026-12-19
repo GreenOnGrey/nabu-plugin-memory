@@ -1,0 +1,396 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestMemoryHTTPAndMCP(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	other := uuid.New()
+	tok := env.token(uid)
+	otherTok := env.token(other)
+
+	if status, _ := env.request(http.MethodGet, "/memories", "", nil); status != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status %d", status)
+	}
+	status, rec := env.json(http.MethodPost, "/memories", tok, map[string]any{"text": "prefers dark mode", "pinned": true})
+	mustStatus(t, status, http.StatusOK, []byte(""))
+	id, _ := rec["id"].(string)
+	if id == "" {
+		t.Fatalf("created record: %+v", rec)
+	}
+	status, list := env.json(http.MethodGet, "/memories?q=dark", tok, nil)
+	if status != http.StatusOK || len(list["items"].([]any)) != 1 {
+		t.Fatalf("list: %d %+v", status, list)
+	}
+	if status, _ := env.request(http.MethodGet, "/memories", otherTok, nil); status != http.StatusOK {
+		t.Fatalf("other list status %d", status)
+	}
+	_, otherList := env.json(http.MethodGet, "/memories", otherTok, nil)
+	if len(otherList["items"].([]any)) != 0 {
+		t.Fatalf("user isolation: %+v", otherList)
+	}
+	if status, _ := env.request(http.MethodPatch, "/memories/"+id, otherTok, map[string]any{"pinned": false}); status != http.StatusNotFound {
+		t.Fatalf("other patch status %d", status)
+	}
+	if status, _ := env.request(http.MethodDelete, "/memories/"+id, otherTok, nil); status != http.StatusNotFound {
+		t.Fatalf("other delete status %d", status)
+	}
+
+	// MCP: tools/list, memory_save, memory_search, memory_delete.
+	mcp := func(method string, params any) map[string]any {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/mcp", tok, map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+		if status != http.StatusOK {
+			t.Fatalf("mcp %s status %d", method, status)
+		}
+		return out
+	}
+	tools := mcp("tools/list", map[string]any{})
+	res := tools["result"].(map[string]any)["tools"].([]any)
+	if len(res) != 3 {
+		t.Fatalf("tools: %+v", res)
+	}
+	save := mcp("tools/call", map[string]any{"name": "memory_save", "arguments": map[string]any{"text": "agent fact"}})
+	if save["result"].(map[string]any)["isError"].(bool) {
+		t.Fatalf("save: %+v", save)
+	}
+	search := mcp("tools/call", map[string]any{"name": "memory_search", "arguments": map[string]any{"query": "agent"}})
+	text := search["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "agent fact") {
+		t.Fatalf("search: %q", text)
+	}
+	_, saved := env.json(http.MethodGet, "/memories?q=agent", tok, nil)
+	items := saved["items"].([]any)
+	agentID := items[0].(map[string]any)["id"].(string)
+	del := mcp("tools/call", map[string]any{"name": "memory_delete", "arguments": map[string]any{"id": agentID}})
+	if del["result"].(map[string]any)["isError"].(bool) {
+		t.Fatalf("delete: %+v", del)
+	}
+	if status, _ := env.request(http.MethodDelete, "/memories", tok, map[string]any{"confirm": "wrong"}); status != http.StatusBadRequest {
+		t.Fatalf("clear without confirm status %d", status)
+	}
+	if status, _ := env.request(http.MethodDelete, "/memories", tok, map[string]any{"confirm": "all"}); status != http.StatusNoContent {
+		t.Fatalf("clear status %d", status)
+	}
+}
+
+func TestCommSettingsStateAndTasks(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+
+	status, st := env.json(http.MethodGet, "/settings/comm", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("get settings: %d", status)
+	}
+	if st["enabled"] != true || st["retentionMonths"].(float64) != 12 || st["thinkingOff"] != false {
+		t.Fatalf("defaults: %+v", st)
+	}
+	if st["defaults"].(map[string]any)["runTimeoutMinutes"].(float64) != 20 {
+		t.Fatalf("defaults block: %+v", st["defaults"])
+	}
+	if st["vectorsAvailable"] != true {
+		t.Fatalf("vector extension must be available after migrations: %+v", st)
+	}
+	status, st = env.json(http.MethodPatch, "/settings/comm", tok, map[string]any{
+		"thinkingOff": true, "retentionMonths": 6, "monthlyLimitUsd": 10,
+		"model":             map[string]any{"connectionId": "c1", "model": "m1"},
+		"embeddings":        map[string]any{"connectionId": "c2", "model": "e2"},
+		"runTimeoutMinutes": 15, "batchThreads": 4,
+	})
+	if status != http.StatusOK || st["thinkingOff"] != true || st["retentionDays"].(float64) != 180 || st["semantic"] != true {
+		t.Fatalf("patched settings: %d %+v", status, st)
+	}
+	status, errOut := env.json(http.MethodPatch, "/settings/comm", tok, map[string]any{"thinkingOff": "chat-template"})
+	if status != http.StatusUnprocessableEntity || errOut["error"].(map[string]any)["code"] != "invalid_thinking_off" {
+		t.Fatalf("old enum must be refused: %d %+v", status, errOut)
+	}
+	if status, _ := env.request(http.MethodPatch, "/settings/comm", tok, map[string]any{"retentionMonths": 61}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("retention range status %d", status)
+	}
+	status, st = env.json(http.MethodPatch, "/settings/comm", tok, map[string]any{"model": nil, "embeddings": nil, "runTimeoutMinutes": nil})
+	if status != http.StatusOK || st["model"] != nil || st["embeddings"] != nil || st["runTimeoutMinutes"] != nil || st["semantic"] != false {
+		t.Fatalf("clearing nullable fields: %d %+v", status, st)
+	}
+
+	// Memory collect intervals: user route and admin alias.
+	status, iv := env.json(http.MethodGet, "/settings/memory-collect", tok, nil)
+	if status != http.StatusOK || iv["defaultInterval"] != "1h" {
+		t.Fatalf("intervals: %d %+v", status, iv)
+	}
+	status, iv = env.json(http.MethodPut, "/settings/memory-collect", tok, map[string]any{
+		"availableIntervals": []string{"15m", "4h"}, "defaultInterval": "4h"})
+	if status != http.StatusOK || iv["defaultInterval"] != "4h" {
+		t.Fatalf("put intervals: %d %+v", status, iv)
+	}
+	if status, _ := env.request(http.MethodPut, "/settings/memory-collect", tok, map[string]any{
+		"availableIntervals": []string{"5m"}, "defaultInterval": "5m"}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown interval status %d", status)
+	}
+
+	// Consent and state.
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": false}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("consent false status %d", status)
+	}
+	if status, _ := env.request(http.MethodPut, "/comm/consent", tok, map[string]any{"accepted": true}); status != http.StatusNoContent {
+		t.Fatalf("consent status %d", status)
+	}
+	status, state := env.json(http.MethodGet, "/comm/state", tok, nil)
+	if status != http.StatusOK || state["consentAt"] == nil || state["allowed"] != true {
+		t.Fatalf("state: %d %+v", status, state)
+	}
+
+	// Memory tasks.
+	status, tasks := env.json(http.MethodGet, "/memory-tasks", tok, nil)
+	if status != http.StatusOK || len(tasks["items"].([]any)) != 3 {
+		t.Fatalf("tasks: %d %+v", status, tasks)
+	}
+	status, task := env.json(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{
+		"enabled": true, "settings": map[string]any{"interval": "4h"}})
+	if status != http.StatusOK || task["status"] != "active" || task["enabled"] != true {
+		t.Fatalf("patch task: %d %+v", status, task)
+	}
+	if status, _ := env.request(http.MethodPatch, "/memory-tasks/unknown", tok, map[string]any{"enabled": true}); status != http.StatusNotFound {
+		t.Fatalf("unknown task status %d", status)
+	}
+}
+
+func TestCommNotesCommitmentsTopicsAndMeetings(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	other := uuid.New()
+	tok := env.token(uid)
+	otherTok := env.token(other)
+
+	note1 := insertNote(t, env.pool, uid, "Project alpha", "alpha summary")
+	note2 := insertNote(t, env.pool, uid, "Project beta", "beta summary")
+	insertNote(t, env.pool, other, "Other note", "not visible")
+	status, list := env.json(http.MethodGet, "/comm/notes", tok, nil)
+	if status != http.StatusOK || len(list["items"].([]any)) != 2 {
+		t.Fatalf("notes list: %d %+v", status, list)
+	}
+	if status, _ := env.request(http.MethodGet, "/comm/notes/"+note1.String(), otherTok, nil); status != http.StatusNotFound {
+		t.Fatalf("other note get status %d", status)
+	}
+	status, note := env.json(http.MethodPatch, "/comm/notes/"+note1.String(), tok, map[string]any{"title": "Project alpha 2", "summary": "edited"})
+	if status != http.StatusOK || note["title"] != "Project alpha 2" || note["userEdited"] != true {
+		t.Fatalf("patch note: %d %+v", status, note)
+	}
+	var commitmentID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO commitments (user_id, note_id, text, direction, origin)
+		VALUES ($1,$2,'Send the report','mine','collected') RETURNING id`, uid, note1).Scan(&commitmentID); err != nil {
+		t.Fatalf("insert commitment: %v", err)
+	}
+	status, cms := env.json(http.MethodGet, "/commitments?state=all", tok, nil)
+	if status != http.StatusOK || len(cms["items"].([]any)) != 1 {
+		t.Fatalf("commitments: %d %+v", status, cms)
+	}
+	status, cm := env.json(http.MethodPatch, "/commitments/"+commitmentID.String(), tok, map[string]any{"state": "done"})
+	if status != http.StatusOK || cm["state"] != "done" || cm["closedBy"] != "user" {
+		t.Fatalf("patch commitment: %d %+v", status, cm)
+	}
+	if status, _ := env.request(http.MethodDelete, "/comm/notes/"+note2.String(), tok, nil); status != http.StatusNoContent {
+		t.Fatalf("delete note status %d", status)
+	}
+	var tombstones int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_tombstones WHERE user_id=$1`, uid).Scan(&tombstones); err != nil || tombstones != 1 {
+		t.Fatalf("tombstones: %d %v", tombstones, err)
+	}
+
+	// People.
+	status, person := env.json(http.MethodPost, "/comm/people", tok, map[string]any{"name": "Alice", "email": "Alice@Example.com"})
+	if status != http.StatusCreated || person["email"] != "alice@example.com" || person["kind"] != "person" {
+		t.Fatalf("create person: %d %+v", status, person)
+	}
+	status, people := env.json(http.MethodGet, "/comm/people?hasEmail=true", tok, nil)
+	if status != http.StatusOK || len(people["items"].([]any)) != 1 {
+		t.Fatalf("people list: %d %+v", status, people)
+	}
+	if status, _ := env.request(http.MethodPost, "/comm/people", tok, map[string]any{}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("empty person status %d", status)
+	}
+
+	// Topics: rename, conflict, merge, delete.
+	var topic1, topic2 uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_topics (user_id, name, name_key) VALUES ($1,'Alpha','alpha') RETURNING id`, uid).Scan(&topic1); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_topics (user_id, name, name_key) VALUES ($1,'Beta','beta') RETURNING id`, uid).Scan(&topic2); err != nil {
+		t.Fatal(err)
+	}
+	insertNoteTags := func(note, topic uuid.UUID) {
+		mustExec(t, env.pool, `INSERT INTO comm_note_tags (user_id, note_id, kind, tag_id) VALUES ($1,$2,'topic',$3)`, uid, note, topic)
+	}
+	insertNoteTags(note1, topic1)
+	if status, _ := env.request(http.MethodPatch, "/comm/topics/"+topic1.String(), tok, map[string]any{"name": "Beta"}); status != http.StatusConflict {
+		t.Fatalf("rename conflict status %d", status)
+	}
+	if status, _ := env.request(http.MethodPatch, "/comm/topics/"+topic1.String(), tok, map[string]any{"name": "Gamma"}); status != http.StatusNoContent {
+		t.Fatalf("rename status %d", status)
+	}
+	if status, _ := env.request(http.MethodPost, "/comm/topics/"+topic1.String()+"/merge", tok, map[string]any{"into": topic2}); status != http.StatusNoContent {
+		t.Fatalf("merge status %d", status)
+	}
+	var moved int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_note_tags WHERE user_id=$1 AND tag_id=$2 AND kind='topic'`, uid, topic2).Scan(&moved); err != nil || moved != 1 {
+		t.Fatalf("merged tags: %d %v", moved, err)
+	}
+	if status, _ := env.request(http.MethodDelete, "/comm/topics/"+topic2.String(), tok, nil); status != http.StatusNoContent {
+		t.Fatalf("delete topic status %d", status)
+	}
+	if status, _ := env.request(http.MethodDelete, "/comm/topics/"+topic2.String(), tok, nil); status != http.StatusNotFound {
+		t.Fatalf("delete missing topic status %d", status)
+	}
+
+	// Meetings.
+	var meetingID uuid.UUID
+	if err := env.pool.QueryRow(context.Background(), `INSERT INTO comm_meetings (user_id, status, title, meeting_at, audio_path, audio_mime, audio_size)
+		VALUES ($1,'queued','Weekly sync',now() - interval '1 hour','meetings/1/recording.mp3','audio/mpeg',1024) RETURNING id`, uid).Scan(&meetingID); err != nil {
+		t.Fatal(err)
+	}
+	status, meetings := env.json(http.MethodGet, "/comm/meetings?status=active", tok, nil)
+	if status != http.StatusOK || len(meetings["items"].([]any)) != 1 {
+		t.Fatalf("meetings list: %d %+v", status, meetings)
+	}
+	status, meeting := env.json(http.MethodGet, "/comm/meetings/"+meetingID.String(), tok, nil)
+	if status != http.StatusOK || meeting["title"] != "Weekly sync" || meeting["status"] != "queued" {
+		t.Fatalf("meeting get: %d %+v", status, meeting)
+	}
+	if status, _ := env.request(http.MethodPost, "/comm/meetings", tok, map[string]any{"title": "x"}); status != http.StatusNotImplemented {
+		t.Fatalf("meeting upload stub status %d", status)
+	}
+	if status, _ := env.request(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/cancel", tok, nil); status != http.StatusNoContent {
+		t.Fatalf("cancel meeting status %d", status)
+	}
+	if status, _ := env.request(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/retry", tok, nil); status != http.StatusConflict {
+		t.Fatalf("retry cancelled status %d", status)
+	}
+	mustExec(t, env.pool, `UPDATE comm_meetings SET status='failed', error_class='asr' WHERE id=$1`, meetingID)
+	status, meeting = env.json(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/retry", tok, nil)
+	if status != http.StatusOK || meeting["status"] != "queued" {
+		t.Fatalf("retry failed meeting: %d %+v", status, meeting)
+	}
+	// Confirmed proposals require a note.
+	status, out := env.json(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/commitments", tok, map[string]any{
+		"items": []map[string]any{{"owe": "mine", "text": "Prepare slides", "due": "2026-12-31"}}})
+	if status != http.StatusConflict || out["error"].(map[string]any)["code"] != "meeting_not_ready" {
+		t.Fatalf("confirm without note: %d %+v", status, out)
+	}
+	mustExec(t, env.pool, `UPDATE comm_meetings SET status='ready', note_id=$2 WHERE id=$1`, meetingID, note1)
+	status, out = env.json(http.MethodPost, "/comm/meetings/"+meetingID.String()+"/commitments", tok, map[string]any{
+		"items": []map[string]any{
+			{"owe": "mine", "text": "Prepare slides", "due": "2026-12-31"},
+			{"owe": "person", "text": "Review budget", "personName": "Bob"},
+		}})
+	if status != http.StatusOK {
+		t.Fatalf("confirm: %d %+v", status, out)
+	}
+	var meetingCommitments int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM commitments WHERE user_id=$1 AND origin='meeting'`, uid).Scan(&meetingCommitments); err != nil || meetingCommitments != 2 {
+		t.Fatalf("meeting commitments: %d %v", meetingCommitments, err)
+	}
+}
+
+func TestLifecycleEventsKeepAndPurgeData(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	other := uuid.New()
+	tok := env.token(uid)
+	insertNote(t, env.pool, uid, "Keep me", "archived user data")
+	insertNote(t, env.pool, other, "Other user", "must stay")
+	if status, _ := env.request(http.MethodPost, "/memories", tok, map[string]any{"text": "fact"}); status != http.StatusOK {
+		t.Fatalf("seed memory status %d", status)
+	}
+	event := func(kind string) (int, map[string]any) {
+		return env.json(http.MethodPost, "/internal/v1/events", tok, map[string]any{
+			"eventId": uuid.NewString(), "type": kind, "userId": uid.String(), "at": time.Now().UTC(),
+		})
+	}
+	if status, out := event("user.archived"); status != http.StatusOK || out["ok"] != true {
+		t.Fatalf("archive event: %d %+v", status, out)
+	}
+	var archived bool
+	if err := env.pool.QueryRow(context.Background(), `SELECT archived_at IS NOT NULL FROM plugin_user_state WHERE user_id=$1`, uid).Scan(&archived); err != nil || !archived {
+		t.Fatalf("archived state: %v %v", archived, err)
+	}
+	var notes int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE user_id=$1`, uid).Scan(&notes); err != nil || notes != 1 {
+		t.Fatalf("archive removed notes: %d %v", notes, err)
+	}
+	if status, _ := event("user.restored"); status != http.StatusOK {
+		t.Fatalf("restore event status %d", status)
+	}
+	if err := env.pool.QueryRow(context.Background(), `SELECT archived_at IS NULL FROM plugin_user_state WHERE user_id=$1`, uid).Scan(&archived); err != nil || !archived {
+		t.Fatalf("restored state: %v %v", archived, err)
+	}
+	if status, _ := event("user.purged"); status != http.StatusOK {
+		t.Fatalf("purge event status %d", status)
+	}
+	for _, q := range []string{
+		`SELECT count(*) FROM memories WHERE user_id=$1`,
+		`SELECT count(*) FROM comm_notes WHERE user_id=$1`,
+		`SELECT count(*) FROM plugin_user_state WHERE user_id=$1`,
+	} {
+		var n int
+		if err := env.pool.QueryRow(context.Background(), q, uid).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("purge left rows (%s): %d %v", q, n, err)
+		}
+	}
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_notes WHERE user_id=$1`, other).Scan(&notes); err != nil || notes != 1 {
+		t.Fatalf("purge removed another user's notes: %d %v", notes, err)
+	}
+}
+
+func TestCollectJobCallsCoreAgentRuns(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotBody map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"runId":"11111111-1111-1111-1111-111111111111","status":"queued"}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	tok := env.token(uid)
+	jobID, runID := uuid.New(), uuid.New()
+	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
+		"jobId": jobID, "runId": runID, "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
+	})
+	if status != http.StatusOK || out["result"] != "ok" || out["runId"] != "11111111-1111-1111-1111-111111111111" {
+		t.Fatalf("collect job: %d %+v", status, out)
+	}
+	if gotPath != "/internal/v1/plugins/memory/agent-runs" || gotAuth != "Bearer secret" {
+		t.Fatalf("core call: path=%q auth=%q", gotPath, gotAuth)
+	}
+	if gotBody["agent"] != "memory-collector" || gotBody["userId"] != uid.String() || gotBody["idempotencyKey"] != jobID.String()+":"+runID.String() {
+		t.Fatalf("core body: %+v", gotBody)
+	}
+	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{"kind": "memory.collect"}); status != http.StatusUnprocessableEntity {
+		t.Fatalf("collect without user status %d", status)
+	}
+	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/other", tok, map[string]any{}); status != http.StatusNotFound {
+		t.Fatalf("unknown job status %d", status)
+	}
+	if status, _ := env.request(http.MethodPost, "/internal/v1/jobs/memory.compact", tok, map[string]any{}); status != http.StatusNotImplemented {
+		t.Fatalf("unmoved job status %d", status)
+	}
+}
+
+var _ = os.Getenv
+var _ = pgxpool.Pool{}

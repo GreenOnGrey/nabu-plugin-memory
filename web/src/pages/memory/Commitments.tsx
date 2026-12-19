@@ -134,7 +134,7 @@ export function CommitmentRow({ c, onTag, layout = "full", chatPath = (id) => `/
         )}
         {!compact && (
           <span className="links">
-            {c.noteId && <Link to={`/memory?tab=comm&note=${c.noteId}`}>{c.noteTitle}</Link>}
+            {c.noteId && <Link to={`/plugins/memory?tab=comm&note=${c.noteId}`}>{c.noteTitle}</Link>}
             {c.basisUrl && c.origin !== "meeting" && <a href={c.basisUrl} target="_blank" rel="noreferrer">{t("comm.source")} <Icon name="ext" size={11} /></a>}
             {c.state === "open" && <button type="button" className="linkish" onClick={() => act.mutate({ id: c.id, state: "cancelled" })}>{t("comm.cm.cancel")}</button>}
           </span>

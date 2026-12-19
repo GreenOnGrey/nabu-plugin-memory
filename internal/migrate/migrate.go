@@ -97,8 +97,14 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 	var ledgerSum string
 	err = dst.QueryRow(ctx, `SELECT rows, checksum FROM memory_migration_ledger WHERE table_name=$1`, table).Scan(&ledgerRows, &ledgerSum)
 	if err == nil && ledgerRows == sourceCount && ledgerSum == sourceSum {
-		slog.Info("migration: already migrated", "table", table, "rows", sourceCount)
-		return nil
+		// The ledger is not trusted blindly: the target is checked too, so a
+		// changed or truncated target is repaired by the next migration run.
+		targetCount, targetSum, terr := checksum(ctx, dst, table, "md5(t::text)")
+		if terr == nil && targetCount == sourceCount && targetSum == sourceSum {
+			slog.Info("migration: already migrated", "table", table, "rows", sourceCount)
+			return nil
+		}
+		slog.Warn("migration: target mismatch, copying again", "table", table)
 	}
 	if _, err := dst.Exec(ctx, `TRUNCATE TABLE `+pgx.Identifier{table}.Sanitize()+` CASCADE`); err != nil {
 		return fmt.Errorf("%s truncate: %w", table, err)
