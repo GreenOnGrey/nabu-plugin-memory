@@ -394,3 +394,63 @@ func TestCollectJobCallsCoreAgentRuns(t *testing.T) {
 
 var _ = os.Getenv
 var _ = pgxpool.Pool{}
+
+func TestAdminUsageAndSources(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+	mustExec(t, env.pool, `INSERT INTO comm_settings (user_id, consent_at, notes_count) VALUES ($1, now(), 5)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_usage (user_id, month, runs, cost_usd, compact_cost_usd) VALUES ($1, '2026-12-01', 2, 1.5, 0.5)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_usage_days (user_id, day, runs, created, cost_collect, cost_compact) VALUES ($1, '2026-12-01', 2, 3, 1.0, 0.5)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_usage_source_days (user_id, day, item_id, source, messages) VALUES ($1, '2026-12-01', $2, 'email', 4)`, uid, uuid.New())
+	mustExec(t, env.pool, `INSERT INTO comm_level_days (user_id, day, level, records) VALUES ($1, '2026-12-01', 'day', 2)`, uid)
+	mustExec(t, env.pool, `INSERT INTO comm_meetings (user_id, status, title, meeting_at, duration_seconds, audio_path, audio_mime, audio_size, cost_usd)
+		VALUES ($1, 'ready', 'Sync', '2026-12-05T10:00:00Z', 600, 'meetings/x/recording.mp3', 'audio/mpeg', 10, 0.2)`, uid)
+
+	status, out := env.json(http.MethodGet, "/comm/usage?month=2026-12", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("usage status %d: %+v", status, out)
+	}
+	if out["notes"].(float64) != 5 || out["costUsd"].(float64) != 1.5 || out["activeUsers"].(float64) != 1 {
+		t.Fatalf("usage totals: %+v", out)
+	}
+	cost := out["cost"].(map[string]any)
+	if cost["compact"].(float64) != 0.5 || cost["collect"].(float64) != 1.0 || cost["meetings"].(float64) != 0.2 {
+		t.Fatalf("usage cost split: %+v", cost)
+	}
+	meetings := out["meetings"].(map[string]any)
+	if meetings["count"].(float64) != 1 || meetings["minutes"].(float64) != 10 {
+		t.Fatalf("usage meetings: %+v", meetings)
+	}
+	if levels := out["levels"].(map[string]any); levels["day"].(float64) != 2 {
+		t.Fatalf("usage levels: %+v", levels)
+	}
+	items := out["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["notes"].(float64) != 5 {
+		t.Fatalf("usage items: %+v", items)
+	}
+
+	status, daily := env.json(http.MethodGet, "/comm/usage/daily?month=2026-12", tok, nil)
+	if status != http.StatusOK {
+		t.Fatalf("daily status %d: %+v", status, daily)
+	}
+	days := daily["days"].([]any)
+	if len(days) != 31 {
+		t.Fatalf("daily days: %d", len(days))
+	}
+	d1 := days[0].(map[string]any)
+	if d1["day"] != "2026-12-01" || d1["costCollect"].(float64) != 1.0 || d1["created"].(float64) != 3 || d1["messages"].(float64) != 4 {
+		t.Fatalf("daily first day: %+v", d1)
+	}
+	if d1["levels"].(map[string]any)["day"].(float64) != 2 {
+		t.Fatalf("daily levels: %+v", d1)
+	}
+
+	status, src := env.json(http.MethodGet, "/comm/sources", tok, nil)
+	if status != http.StatusOK || src["items"] == nil || src["adapters"] == nil {
+		t.Fatalf("sources shape: %d %+v", status, src)
+	}
+	if status, _ := env.request(http.MethodPatch, "/comm/sources/"+uuid.NewString(), tok, map[string]any{"commSource": true}); status != http.StatusNotImplemented {
+		t.Fatalf("source patch status %d", status)
+	}
+}
