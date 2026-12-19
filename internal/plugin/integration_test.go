@@ -1594,6 +1594,39 @@ func TestReconcileTaskJobsAfterMigration(t *testing.T) {
 	}
 }
 
+func TestReconcileReactivatesErroredTaskJob(t *testing.T) {
+	jobID := uuid.New()
+	var mu sync.Mutex
+	var patched []map[string]any
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/internal/v1/plugins/memory/jobs/"+jobID.String():
+			_, _ = w.Write([]byte(`{"id":"` + jobID.String() + `","state":"error"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/internal/v1/plugins/memory/jobs/"+jobID.String():
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			patched = append(patched, body)
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			t.Fatalf("unexpected core call: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid := uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings, job_id) VALUES
+		($1,'collect',true,'active','{"interval":"1h"}',$2)`, uid, jobID)
+	NewServer(env.cfg, env.pool).reconcileTaskJobs(context.Background())
+	mu.Lock()
+	defer mu.Unlock()
+	if len(patched) != 1 || patched[0]["state"] != "active" || patched[0]["schedule"] != "0 * * * *" {
+		t.Fatalf("reactivated job calls: %+v", patched)
+	}
+}
+
 func TestMutedGroupsUsesSourceProxy(t *testing.T) {
 	var gotPath, gotAuth string
 	var gotArgs map[string]any

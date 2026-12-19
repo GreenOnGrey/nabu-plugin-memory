@@ -179,26 +179,50 @@ func (s *CommStore) storeTaskJob(ctx context.Context, uid uuid.UUID, kind string
 	}
 }
 
+// jobInError asks the core whether the plugin job is stopped in the error
+// state after exhausted attempts. A missing job is recreated; an unavailable
+// core answers false so the next minute retries without touching the job.
+func (s *CommStore) jobInError(ctx context.Context, jobID uuid.UUID) bool {
+	status, raw, err := s.coreJobCall(ctx, http.MethodGet, "/jobs/"+jobID.String(), nil)
+	if err != nil {
+		return false
+	}
+	if status == http.StatusNotFound {
+		return true
+	}
+	if status >= 400 {
+		return false
+	}
+	var job struct {
+		State string `json:"state"`
+	}
+	if json.Unmarshal(raw, &job) != nil {
+		return false
+	}
+	return job.State == "error"
+}
+
 // reconcileTaskJobs creates the core plugin_jobs entries for active memory
 // tasks that have no job yet, e.g. tasks imported by the data migration
-// (FTR.NAB.MEM-0004 R3, R6). It runs at startup and periodically; while the
-// core API is down (during cutover it is scaled to zero and the plugin starts
-// first) the next tick retries.
+// (FTR.NAB.MEM-0004 R3, R6), and reactivates an active task's job stopped in
+// the error state. It runs at startup and periodically; while the core API is
+// down (during cutover it is scaled to zero and the plugin starts first) the
+// next tick retries.
 func (s *Server) reconcileTaskJobs(ctx context.Context) {
 	if s.cfg.CoreURL == "" || s.cfg.Secret == "" {
 		return
 	}
-	type pending struct {
+	type activeTask struct {
 		uid  uuid.UUID
 		task memoryTask
 	}
-	var list []pending
+	var active []activeTask
 	err := pgxBegin(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('nabu.maintenance','on',true)`); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT user_id, `+memoryTaskCols+` FROM memory_tasks
-			WHERE enabled AND status='active' AND job_id IS NULL`)
+			WHERE enabled AND status='active'`)
 		if err != nil {
 			return err
 		}
@@ -208,7 +232,7 @@ func (s *Server) reconcileTaskJobs(ctx context.Context) {
 			if err != nil {
 				return err
 			}
-			list = append(list, pending{uid: uid, task: task})
+			active = append(active, activeTask{uid: uid, task: task})
 		}
 		return rows.Err()
 	})
@@ -216,7 +240,11 @@ func (s *Server) reconcileTaskJobs(ctx context.Context) {
 		slog.WarnContext(ctx, "memory task job reconcile query", "err", err)
 		return
 	}
-	for i := range list {
-		s.comm.syncTaskJob(ctx, list[i].uid, &list[i].task, nil)
+	for i := range active {
+		task := &active[i].task
+		if task.JobID != nil && !s.comm.jobInError(ctx, *task.JobID) {
+			continue
+		}
+		s.comm.syncTaskJob(ctx, active[i].uid, task, task.JobID)
 	}
 }
