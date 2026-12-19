@@ -1,9 +1,13 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -83,8 +87,11 @@ func (s *CommStore) getMeeting(ctx context.Context, tx pgx.Tx, uid, id uuid.UUID
 }
 
 func (s *CommStore) MeetingsHTTP(w http.ResponseWriter, r *http.Request) error {
+	if r.Method == http.MethodPost {
+		return s.uploadMeetingHTTP(w, r)
+	}
 	if r.Method != http.MethodGet {
-		return badCode(http.StatusNotImplemented, "meeting_upload_unavailable", "meeting upload is not moved yet")
+		return badCode(http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 	}
 	uid := userID(claimsFrom(r.Context()))
 	var out []Meeting
@@ -97,6 +104,105 @@ func (s *CommStore) MeetingsHTTP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, map[string]any{"items": out})
+	return nil
+}
+
+func (s *CommStore) uploadMeetingHTTP(w http.ResponseWriter, r *http.Request) error {
+	uid := userID(claimsFrom(r.Context()))
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		return bad(http.StatusBadRequest, "invalid_multipart: send the recording as multipart form field file")
+	}
+	file, head, err := r.FormFile("file")
+	if err != nil {
+		return badCode(http.StatusBadRequest, "invalid_file", "the field file is required")
+	}
+	defer file.Close()
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return err
+	}
+	if len(content) == 0 {
+		return badCode(http.StatusUnprocessableEntity, "invalid_file", "the recording is empty")
+	}
+	language := strings.ToLower(strings.TrimSpace(r.FormValue("language")))
+	if language == "" {
+		language = "auto"
+	}
+	if language != "auto" && language != "ru" && language != "en" {
+		return badCode(http.StatusUnprocessableEntity, "meeting_language", "the language of a meeting is ru, en or auto")
+	}
+	title := clipRunes(strings.Join(strings.Fields(r.FormValue("title")), " "), 300)
+	if title == "" {
+		base := filepath.Base(head.Filename)
+		title = clipRunes(strings.TrimSuffix(base, filepath.Ext(base)), 300)
+	}
+	if title == "" {
+		title = "Meeting"
+	}
+	at := time.Now().UTC()
+	if v := strings.TrimSpace(r.FormValue("meetingAt")); v != "" {
+		parsed, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return badCode(http.StatusBadRequest, "invalid_meeting_at", "meetingAt is RFC3339")
+		}
+		at = parsed
+	}
+	mimeType := head.Header.Get("Content-Type")
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		mimeType = mime.TypeByExtension(strings.ToLower(filepath.Ext(head.Filename)))
+	}
+	if mimeType == "" {
+		mimeType = http.DetectContentType(content)
+	}
+	var m *Meeting
+	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
+		var id uuid.UUID
+		if err := tx.QueryRow(r.Context(), `INSERT INTO comm_meetings (user_id, status, title, meeting_at, language, audio_path, audio_mime, audio_size)
+			VALUES ($1,'queued',$2,$3,$4,'db',$5,$6) RETURNING id`, uid, title, at, language, mimeType, int64(len(content))).Scan(&id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `UPDATE comm_meetings SET audio_path=$3 WHERE user_id=$1 AND id=$2`, uid, id, "meetings/"+id.String()+"/recording"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `INSERT INTO comm_meeting_audio (user_id, meeting_id, content) VALUES ($1,$2,$3)`, uid, id, content); err != nil {
+			return err
+		}
+		var err error
+		m, err = s.getMeeting(r.Context(), tx, uid, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, map[string]any{"meeting": m})
+	return nil
+}
+
+// MeetingAudioHTTP serves the recording of a meeting for the player.
+func (s *CommStore) MeetingAudioHTTP(w http.ResponseWriter, r *http.Request) error {
+	uid := userID(claimsFrom(r.Context()))
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return bad(http.StatusBadRequest, "invalid id")
+	}
+	var content []byte
+	var mimeType string
+	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `SELECT a.content, m.audio_mime FROM comm_meeting_audio a
+			JOIN comm_meetings m ON m.user_id=a.user_id AND m.id=a.meeting_id
+			WHERE a.user_id=$1 AND a.meeting_id=$2`, uid, id).Scan(&content, &mimeType)
+	})
+	if err == pgx.ErrNoRows {
+		return badCode(http.StatusNotFound, "meeting_not_found", "recording not found")
+	}
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", mimeType)
+	http.ServeContent(w, r, id.String(), time.Now(), bytes.NewReader(content))
 	return nil
 }
 
@@ -137,7 +243,8 @@ func (s *CommStore) CancelMeetingHTTP(w http.ResponseWriter, r *http.Request) er
 			}
 			return badCode(http.StatusConflict, "meeting_not_active", "the meeting is not queued or running")
 		}
-		return nil
+		_, err = tx.Exec(r.Context(), `DELETE FROM comm_meeting_audio WHERE user_id=$1 AND meeting_id=$2`, uid, id)
+		return err
 	})
 	if err != nil {
 		return err

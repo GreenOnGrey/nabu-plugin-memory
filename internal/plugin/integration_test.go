@@ -1,8 +1,11 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1056,5 +1059,63 @@ func TestCompactJobCompactsClosedDayNotes(t *testing.T) {
 	var notesCount int
 	if err := env.pool.QueryRow(context.Background(), `SELECT notes_count FROM comm_settings WHERE user_id=$1`, uid).Scan(&notesCount); err != nil || notesCount != 1 {
 		t.Fatalf("notes_count: %d %v", notesCount, err)
+	}
+}
+
+func TestMeetingUploadAndAudio(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+	upload := func(lang string) (int, map[string]any) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		_ = mw.WriteField("title", "Weekly sync")
+		_ = mw.WriteField("language", lang)
+		_ = mw.WriteField("meetingAt", "2026-12-18T10:00:00Z")
+		fw, _ := mw.CreateFormFile("file", "sync.mp3")
+		_, _ = fw.Write([]byte("fake-audio-bytes"))
+		_ = mw.Close()
+		req, _ := http.NewRequest(http.MethodPost, env.server.URL+"/comm/meetings", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	status, out := upload("ru")
+	if status != http.StatusAccepted {
+		t.Fatalf("upload status %d: %+v", status, out)
+	}
+	meeting := out["meeting"].(map[string]any)
+	id := meeting["id"].(string)
+	if meeting["status"] != "queued" || meeting["language"] != "ru" || meeting["audioSize"].(float64) != 16 {
+		t.Fatalf("uploaded meeting: %+v", meeting)
+	}
+	// Audio is served back for the player.
+	req, _ := http.NewRequest(http.MethodGet, env.server.URL+"/comm/meetings/"+id+"/audio", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(raw) != "fake-audio-bytes" || resp.Header.Get("Content-Type") == "" {
+		t.Fatalf("audio: status=%d body=%q type=%q", resp.StatusCode, string(raw), resp.Header.Get("Content-Type"))
+	}
+	// Cancelling removes the recording.
+	if status, _ := env.request(http.MethodPost, "/comm/meetings/"+id+"/cancel", tok, nil); status != http.StatusNoContent {
+		t.Fatalf("cancel status %d", status)
+	}
+	if status, _ := env.request(http.MethodGet, "/comm/meetings/"+id+"/audio", tok, nil); status != http.StatusNotFound {
+		t.Fatalf("audio after cancel status %d", status)
+	}
+	if status, _ := upload("de"); status != http.StatusUnprocessableEntity {
+		t.Fatalf("bad language status %d", status)
 	}
 }

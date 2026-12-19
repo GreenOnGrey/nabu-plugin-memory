@@ -313,6 +313,7 @@ func (s *CommStore) DeleteAllHTTP(w http.ResponseWriter, r *http.Request) error 
 			`DELETE FROM comm_cursors WHERE user_id=$1`,
 			`DELETE FROM comm_batches WHERE user_id=$1`,
 			`DELETE FROM comm_skipped WHERE user_id=$1`,
+			`DELETE FROM comm_meeting_audio WHERE user_id=$1`,
 			`DELETE FROM comm_meetings WHERE user_id=$1`,
 			`DELETE FROM memory_tasks WHERE user_id=$1`,
 			`UPDATE comm_settings SET consent_at=NULL, notes_count=0, updated_at=now() WHERE user_id=$1`,

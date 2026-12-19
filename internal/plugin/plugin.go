@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/comm/meetings", handle(s.comm.MeetingsHTTP))
 		r.Post("/comm/meetings", handle(s.comm.MeetingsHTTP))
 		r.Get("/comm/meetings/{id}", handle(s.comm.MeetingHTTP))
+		r.Get("/comm/meetings/{id}/audio", handle(s.comm.MeetingAudioHTTP))
 		r.Post("/comm/meetings/{id}/cancel", handle(s.comm.CancelMeetingHTTP))
 		r.Post("/comm/meetings/{id}/retry", handle(s.comm.RetryMeetingHTTP))
 		r.Post("/comm/meetings/{id}/commitments", handle(s.comm.ConfirmMeetingCommitmentsHTTP))

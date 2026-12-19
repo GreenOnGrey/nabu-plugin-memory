@@ -83,7 +83,7 @@ func resetDB(t *testing.T, pool *pgxpool.Pool) {
 		comm_note_messages, comm_note_tags, comm_people, comm_topics, commitments,
 		comm_tombstones, comm_skipped, comm_usage, comm_usage_days, comm_usage_source_days,
 		comm_level_days, comm_compact_state, comm_note_days, comm_tag_days, comm_pair_days,
-		comm_tag_removals, comm_meetings, comm_note_vectors, plugin_settings, memory_tasks,
+		comm_tag_removals, comm_meeting_audio, comm_meetings, comm_note_vectors, plugin_settings, memory_tasks,
 		plugin_user_state, memory_task_runs, memory_migration_ledger CASCADE`)
 	if err != nil {
 		t.Fatalf("reset db: %v", err)

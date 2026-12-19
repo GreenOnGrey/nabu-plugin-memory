@@ -209,7 +209,7 @@ func (s *Server) purgeUser(ctx context.Context, uid uuid.UUID) error {
 			"comm_batch_reads", "comm_batches", "comm_cursors", "comm_skipped",
 			"comm_note_vectors", "comm_tag_removals", "comm_pair_days", "comm_tag_days",
 			"comm_note_days", "comm_level_days", "comm_usage_source_days", "comm_usage_days",
-			"comm_usage", "comm_compact_state", "comm_meetings",
+			"comm_usage", "comm_compact_state", "comm_meeting_audio", "comm_meetings",
 			"commitments", "comm_note_tags", "comm_note_messages", "comm_notes",
 			"comm_people", "comm_topics", "comm_tombstones", "comm_settings",
 			"memory_tasks", "memories", "plugin_user_state",
