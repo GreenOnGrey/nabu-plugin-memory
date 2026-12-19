@@ -367,8 +367,19 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 		}
 		slog.Warn("migration: target mismatch, copying again", "table", table)
 	}
-	if _, err := dst.Exec(ctx, `TRUNCATE TABLE `+pgx.Identifier{table}.Sanitize()+` CASCADE`); err != nil {
+	target := pgx.Identifier{"public", table}.Sanitize()
+	if _, err := dst.Exec(ctx, `TRUNCATE TABLE `+target+` CASCADE`); err != nil {
 		return fmt.Errorf("%s truncate: %w", table, err)
+	}
+	// The target tables have FORCE RLS: PostgreSQL refuses COPY FROM directly
+	// into them even with nabu.maintenance=on. Copy through a temporary table
+	// without RLS, then INSERT ... SELECT applies the maintenance policy.
+	stage := pgx.Identifier{"pg_temp", "memory_migration_stage"}.Sanitize()
+	if _, err := dst.Exec(ctx, `DROP TABLE IF EXISTS `+stage); err != nil {
+		return fmt.Errorf("%s drop stage: %w", table, err)
+	}
+	if _, err := dst.Exec(ctx, `CREATE TEMP TABLE memory_migration_stage AS SELECT `+colList+` FROM `+target+` WITH NO DATA`); err != nil {
+		return fmt.Errorf("%s create stage: %w", table, err)
 	}
 	// Copy through the PostgreSQL COPY protocol in text format.
 	pr, pw := io.Pipe()
@@ -378,14 +389,20 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 		_, err := src.PgConn().CopyTo(ctx, pw, fmt.Sprintf("COPY (SELECT %s FROM %s) TO STDOUT", colList, table))
 		copyErr <- err
 	}()
-	_, err = dst.PgConn().CopyFrom(ctx, pr, fmt.Sprintf("COPY %s (%s) FROM STDIN", table, colList))
+	_, err = dst.PgConn().CopyFrom(ctx, pr, fmt.Sprintf("COPY %s (%s) FROM STDIN", stage, colList))
 	_ = pr.Close()
 	srcErr := <-copyErr
 	if err != nil {
-		return fmt.Errorf("%s copy into target: %w", table, err)
+		return fmt.Errorf("%s copy into stage: %w", table, err)
 	}
 	if srcErr != nil {
 		return fmt.Errorf("%s copy from source: %w", table, srcErr)
+	}
+	if _, err := dst.Exec(ctx, `INSERT INTO `+target+` (`+colList+`) SELECT `+colList+` FROM `+stage); err != nil {
+		return fmt.Errorf("%s insert from stage: %w", table, err)
+	}
+	if _, err := dst.Exec(ctx, `DROP TABLE `+stage); err != nil {
+		return fmt.Errorf("%s drop stage: %w", table, err)
 	}
 	targetCount, targetSum, err := checksum(ctx, dst, table, "md5(t::text)")
 	if err != nil {
