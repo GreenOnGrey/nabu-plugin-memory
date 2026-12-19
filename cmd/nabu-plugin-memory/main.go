@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/GreenOnGrey/nabu-plugin-memory/internal/migrate"
 	"github.com/GreenOnGrey/nabu-plugin-memory/internal/plugin"
 )
 
@@ -36,8 +37,17 @@ func main() {
 		slog.Info("migrations applied")
 		return
 	}
+	if mode == "migrate-data" {
+		src := os.Getenv("SOURCE_DATABASE_URL")
+		if err := migrate.Run(ctx, src, cfg.DatabaseURL); err != nil {
+			slog.Error("migrate data", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("data migration complete")
+		return
+	}
 	if mode != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: nabu-plugin-memory [serve|migrate|version]")
+		fmt.Fprintln(os.Stderr, "usage: nabu-plugin-memory [serve|migrate|migrate-data|version]")
 		os.Exit(2)
 	}
 	if err := plugin.Run(ctx, cfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
