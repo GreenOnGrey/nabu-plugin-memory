@@ -186,10 +186,14 @@ func Verify(ctx context.Context, sourceDSN, targetDSN string) ([]TableReport, er
 			continue
 		}
 		r := TableReport{Table: table, Status: "verified"}
-		if r.SourceRows, r.SourceChecksum, err = checksum(ctx, src, table, "md5(t::text)"); err != nil {
+		cols, err := columns(ctx, src, table)
+		if err != nil {
+			return nil, fmt.Errorf("%s columns: %w", table, err)
+		}
+		if r.SourceRows, r.SourceChecksum, err = checksum(ctx, src, table, cols); err != nil {
 			return nil, fmt.Errorf("%s source checksum: %w", table, err)
 		}
-		if r.TargetRows, r.TargetChecksum, err = checksum(ctx, dst, table, "md5(t::text)"); err != nil {
+		if r.TargetRows, r.TargetChecksum, err = checksum(ctx, dst, table, cols); err != nil {
 			r.Status = "missing_in_target"
 			problems = append(problems, fmt.Sprintf("%s: target checksum failed: %v", table, err))
 			reports = append(reports, r)
@@ -398,7 +402,7 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 		return nil
 	}
 	colList := strings.Join(cols, ", ")
-	sourceCount, sourceSum, err := checksum(ctx, src, table, "md5(t::text)")
+	sourceCount, sourceSum, err := checksum(ctx, src, table, cols)
 	if err != nil {
 		return fmt.Errorf("%s source checksum: %w", table, err)
 	}
@@ -408,7 +412,7 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 	if err == nil && ledgerRows == sourceCount && ledgerSum == sourceSum {
 		// The ledger is not trusted blindly: the target is checked too, so a
 		// changed or truncated target is repaired by the next migration run.
-		targetCount, targetSum, terr := checksum(ctx, dst, table, "md5(t::text)")
+		targetCount, targetSum, terr := checksum(ctx, dst, table, cols)
 		if terr == nil && targetCount == sourceCount && targetSum == sourceSum {
 			slog.Info("migration: already migrated", "table", table, "rows", sourceCount)
 			return nil
@@ -452,7 +456,7 @@ func copyTable(ctx context.Context, src, dst *pgx.Conn, table string) error {
 	if _, err := dst.Exec(ctx, `DROP TABLE `+stage); err != nil {
 		return fmt.Errorf("%s drop stage: %w", table, err)
 	}
-	targetCount, targetSum, err := checksum(ctx, dst, table, "md5(t::text)")
+	targetCount, targetSum, err := checksum(ctx, dst, table, cols)
 	if err != nil {
 		return fmt.Errorf("%s target checksum: %w", table, err)
 	}
@@ -491,10 +495,19 @@ func columns(ctx context.Context, c *pgx.Conn, table string) ([]string, error) {
 	return out, rows.Err()
 }
 
-func checksum(ctx context.Context, c *pgx.Conn, table, expr string) (int64, string, error) {
+// checksum hashes only the copied, non-generated columns: a generated column
+// may be computed differently by the target schema (for example name_key with
+// the ICU collation of the plugin) and must not fail the migration.
+func checksum(ctx context.Context, c *pgx.Conn, table string, cols []string) (int64, string, error) {
+	if len(cols) == 0 {
+		return 0, "", fmt.Errorf("%s: no copied columns for checksum", table)
+	}
+	row := "ROW(" + strings.Join(cols, ", ") + ")::text"
+	target := pgx.Identifier{"public", table}.Sanitize()
 	var count int64
 	var sum string
-	err := c.QueryRow(ctx, fmt.Sprintf(`SELECT count(*), COALESCE(md5(string_agg(md5(%s), '' ORDER BY md5(%s))), '') FROM %s t`, expr, expr, table)).Scan(&count, &sum)
+	err := c.QueryRow(ctx, fmt.Sprintf(`SELECT count(*), COALESCE(md5(string_agg(h, '' ORDER BY h)), '')
+		FROM (SELECT md5(%s) AS h FROM %s) s`, row, target)).Scan(&count, &sum)
 	return count, sum, err
 }
 
