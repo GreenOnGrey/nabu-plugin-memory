@@ -16,8 +16,9 @@ Guide for coding agents and developers working in this repository.
 Go 1.27, Postgres with pgvector and goose, chi; React 19, TypeScript, Vite, Module Federation, `@green-on-grey/ui-kit`. Node 24.
 
 ```text
-cmd/nabu-plugin-memory/  serve | migrate | version
+cmd/nabu-plugin-memory/  serve | migrate | migrate-data | version
 internal/plugin/         HTTP server, manifest, MCP and lifecycle endpoints
+internal/migrate/        copy of the memory tables from nabu-core with checksum ledger
 migrations/              goose migrations of the plugin database
 web/                     React UI remote (Module Federation)
 plugin.yaml              reference manifest
@@ -36,7 +37,7 @@ A change is ready when Go tests build, the UI builds and passes lint/tests, and 
 
 ## Rules
 
-- The plugin database is owned by the plugin; core tables are never accessed.
+- The plugin database is owned by the plugin; core tables are never accessed at runtime. The only exception is the one-off `migrate-data` job, which reads the core database through a read-only role.
 - User content tables keep RLS: every request runs as the application role in `AsUser`; maintenance uses the maintenance setting. Never bypass RLS in HTTP or MCP handlers.
 - Do not delete user data on plugin disable or archive. Delete it only after the core lifecycle event `user.purged` (or a status check showing the account is purged).
 - Migrations are expand-only: new files with the next number, every migration has a `Down`.
