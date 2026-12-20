@@ -27,6 +27,12 @@ Implemented in this repository:
 
 Checks: `go test ./...` (integration tests use `TEST_DATABASE_URL` with pgvector), and `cd web && npm ci && npm run lint && npm test && npm run build`.
 
-## Data cutover gate
+## Data cutover of an old installation
 
-Before stage 4 removes the old memory tables/routes from `nabu-core`, run `verify-data` against the production source backup and the plugin database while `api`/`worker` are paused (or immediately after the cutover job, before new writes). It reports every table (`verified`, `absent_in_source`, `missing_in_target`, `not_in_ledger`, `target_mismatch`, `ledger_mismatch`) and exits non-zero on any mismatch. The old tables and routes must not be dropped until every source table is `verified` and the data is confirmed on prod.
+An old installation that still keeps memory in the core database is migrated by the installer with
+`NABU_PLUGIN_MIGRATE_DATA=true`: `bin/nabu-deploy` pauses the old memory tasks and the core `api` and
+`worker`, and the chart hooks run `migrate-data` and `verify-data` before the core upgrade. The
+checksum report of `verify-data` names every table (`verified`, `absent_in_source`,
+`missing_in_target`, `not_in_ledger`, `target_mismatch`, `ledger_mismatch`) and a mismatch fails the
+rollout while the old tables stay intact. Fresh installations and already migrated stands keep the
+switch off.
