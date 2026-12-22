@@ -36,7 +36,7 @@ func (c Config) Manifest() map[string]any {
 		"id": "memory", "name": "Memory", "version": versionOr(c.Version),
 		"apiVersion": "1",
 		"ui": map[string]any{
-			"entry": "/plugins/memory/ui/remoteEntry.js", "uiKit": "1.37.0",
+			"entry": "/plugins/memory/ui/remoteEntry.js", "uiKit": "1.38.0",
 			"sections":      []map[string]any{{"key": "memory", "labelKey": "nav.memory", "icon": "brain", "order": 20}},
 			"adminSections": []map[string]any{{"key": "memory-admin", "labelKey": "admin.comm.title", "icon": "brain"}},
 		},
