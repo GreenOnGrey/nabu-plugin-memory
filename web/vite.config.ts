@@ -19,7 +19,7 @@ export default defineConfig({
         "@tanstack/react-query": { singleton: true, strictVersion: false },
         i18next: { singleton: true, strictVersion: false },
         "react-i18next": { singleton: true, strictVersion: false },
-        "@green-on-grey/ui-kit": { singleton: true, requiredVersion: "1.31.0" },
+        "@green-on-grey/ui-kit": { singleton: true, requiredVersion: "1.37.0" },
       },
       manifest: false,
       dts: false,
