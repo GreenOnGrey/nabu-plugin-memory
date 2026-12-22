@@ -8,7 +8,7 @@ import { keys } from "../../api/queries";
 import type { CommGraph, CommNote, CommState, CommTag, List, Meeting } from "../../api/types";
 import { errorText } from "../../lib/errors";
 import { intlLocale } from "../../lib/i18n";
-import { Combobox, Empty, Graph, Icon, Modal, useToast, type ComboItem, type GraphEdge, type GraphNode, type GraphSelection } from "@green-on-grey/ui-kit";
+import { Combobox, Empty, Graph, Icon, Modal, Select, useToast, type ComboItem, type GraphEdge, type GraphNode, type GraphSelection } from "@green-on-grey/ui-kit";
 import { CommitmentRow } from "./Commitments";
 import { LevelChip, MoreChips, TagChip, notePeriod, noteWhen, sourceIcon, sourceName, sourceTitle } from "./tags";
 import { TagPicker } from "./TagPicker";
@@ -91,14 +91,11 @@ export function CommTab({ state, filter, setFilter, view, setView, noteId, setNo
         </div>
         <TagPicker onPick={(tag) => setFilter(tag.kind === "person" ? { person: tag.id, topic: "" } : { topic: tag.id, person: "" })} />
         {state.sources.length > 1 && (
-          <select className="sel" value={filter.source} onChange={(e) => setFilter({ source: e.target.value })} aria-label={t("comm.sourceFilter")}>
-            <option value="">{t("comm.sourceFilter")}</option>
-            {state.sources.map((s) => <option key={s.itemId + s.source} value={s.source}>{sourceTitle(t, s)}</option>)}
-          </select>
+          <Select value={filter.source} label={t("comm.sourceFilter")} onChange={(v) => setFilter({ source: v })}
+            options={[{ value: "", label: t("comm.sourceFilter") }, ...state.sources.map((s) => ({ value: s.source, label: sourceTitle(t, s) }))]} />
         )}
-        <select className="sel" value={filter.period} onChange={(e) => setFilter({ period: e.target.value as CommFilter["period"] })} aria-label={t("comm.period.label")}>
-          {PERIODS.map((p) => <option key={p} value={p}>{p === "all" ? t("comm.period.all") : t("comm.period.days", { count: Number(p) })}</option>)}
-        </select>
+        <Select value={filter.period} label={t("comm.period.label")} onChange={(v) => setFilter({ period: v as CommFilter["period"] })}
+          options={PERIODS.map((p) => ({ value: p, label: p === "all" ? t("comm.period.all") : t("comm.period.days", { count: Number(p) }) }))} />
         {/* FTR.NAB.MEM-0003 R1, design §3.1: a recording is uploaded here, while the memory itself may be switched off */}
         {state.meetings?.enabled && (
           <button className="btn primary" onClick={() => setUploading(true)}><Icon name="mic" size={15} />{t("comm.meetings.upload")}</button>
@@ -336,11 +333,11 @@ function MeetingUpload({ onClose, onDone }: { onClose: () => void; onDone: () =>
         <label className="field grow meeting-when-field meeting-when-date">{t("comm.meetings.field.time")}
           <input className="inp meeting-when-input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </label>
-        <label className="field meeting-when-field meeting-when-lang">{t("comm.meetings.field.language")}
-          <select className="sel meeting-when-select" value={language} onChange={(e) => setLanguage(e.target.value)}>
-            {(["ru", "en", "auto"] as const).map((l) => <option key={l} value={l}>{t(`comm.meetings.language.${l}`)}</option>)}
-          </select>
-        </label>
+        <div className="field meeting-when-field meeting-when-lang">
+          <span>{t("comm.meetings.field.language")}</span>
+          <Select className="meeting-when-select" value={language} label={t("comm.meetings.field.language")} onChange={setLanguage}
+            options={(["ru", "en", "auto"] as const).map((l) => ({ value: l, label: t(`comm.meetings.language.${l}`) }))} />
+        </div>
       </div>
       <p className="small muted">{t("comm.meetings.hint")}</p>
       {upload.isPending && <div className="meeting-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}><i style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
