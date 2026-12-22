@@ -216,9 +216,9 @@ function CollectSettingsForm({ state, value, disabled, error, onChange }: {
         </span></div>
       <div className="kvrow"><span className="muted">{t("comm.tasks.interval")}</span>
         {/* the row of the kit keeps one height of the select with the fields of the card (R27) */}
-        <div className="ctlrow lg"><select className="sel" value={value.interval} disabled={disabled} onChange={(e) => onChange({ interval: e.target.value as CollectSettings["interval"] })} aria-label={t("comm.tasks.interval")}>
-          {intervals.map((i) => <option key={i} value={i}>{t(`comm.tasks.intervals.${i}`)}</option>)}
-        </select></div></div>
+        <div className="ctlrow lg"><fieldset disabled={disabled} className="digest-select"><Select value={value.interval} label={t("comm.tasks.interval")}
+          onChange={(v) => onChange({ interval: v as CollectSettings["interval"] })}
+          options={intervals.map((i) => ({ value: i, label: t(`comm.tasks.intervals.${i}`) }))} /></fieldset></div></div>
       <div className="kvrow"><span className="muted">{t("comm.tasks.hours")}</span>
         <Switch on={value.roundTheClock} disabled={disabled} onChange={(on) => onChange({ roundTheClock: on })} label={t("comm.tasks.roundTheClock")} /></div>
       <Exclusions value={value.exclusions} disabled={disabled} onChange={(exclusions) => onChange({ exclusions })} />
@@ -381,9 +381,8 @@ function Exclusions({ value, disabled, onChange }: { value: CollectSettings["exc
           ))}
         </span>
         <form className="ctlrow lg" onSubmit={(e) => { e.preventDefault(); const v = text.trim(); if (v && !value[kind].includes(v)) onChange({ ...value, [kind]: [...value[kind], v] }); setText(""); }}>
-          <select className="sel" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label={t("comm.tasks.exclusionKind")}>
-            {(["senders", "folders", "chats"] as const).map((k) => <option key={k} value={k}>{t(`comm.tasks.exclusionKinds.${k}`)}</option>)}
-          </select>
+          <Select value={kind} label={t("comm.tasks.exclusionKind")} onChange={(v) => setKind(v as typeof kind)}
+            options={(["senders", "folders", "chats"] as const).map((k) => ({ value: k, label: t(`comm.tasks.exclusionKinds.${k}`) }))} />
           <input className="inp" style={{ flex: "1 1 140px", minWidth: 0 }} value={text} maxLength={200} onChange={(e) => setText(e.target.value)} placeholder={t(`comm.tasks.exclusionHint.${kind}`)} aria-label={t("comm.tasks.exclusions")} />
           <button className="btn" disabled={disabled || !text.trim()} aria-label={t("comm.tasks.addExclusion")}><Icon name="plus" size={14} /></button>
         </form>

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import type { CommAdminSettings, ConnectionType, ModelConnection } from "../../api/types";
 import { errorText } from "../../lib/errors";
-import { Switch, useToast } from "@green-on-grey/ui-kit";
+import { Select, Switch, useToast } from "@green-on-grey/ui-kit";
 import { CommUsage } from "./CommUsage";
 
 interface SourceItem { id: string; name: string; title: string; mode: string; adapter: string | null; commSource: boolean; published: boolean; commSources: { key: string; title: string }[] }
@@ -73,11 +73,12 @@ function Intervals() {
         })}
       </div>
       <div className="row" style={{ gap: 8, marginTop: 10 }}>
-        <label htmlFor="comm-def-interval" className="muted">{t("admin.comm.defaultInterval")}</label>
-        <select id="comm-def-interval" className="sel" value={v.defaultInterval} disabled={save.isPending}
-          onChange={(e) => setEdited({ availableIntervals: v.availableIntervals, defaultInterval: e.target.value })}>
-          {v.availableIntervals.map((i) => <option key={i} value={i}>{t(`comm.tasks.intervals.${i}`)}</option>)}
-        </select>
+        <span className="muted">{t("admin.comm.defaultInterval")}</span>
+        <fieldset disabled={save.isPending} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <Select value={v.defaultInterval} label={t("admin.comm.defaultInterval")}
+            onChange={(value) => setEdited({ availableIntervals: v.availableIntervals, defaultInterval: value })}
+            options={v.availableIntervals.map((i) => ({ value: i, label: t(`comm.tasks.intervals.${i}`) }))} />
+        </fieldset>
         <button className="btn primary" disabled={!edited || save.isPending} onClick={() => edited && save.mutate(edited)}>{t("common.save")}</button>
       </div>
     </>
@@ -134,19 +135,19 @@ function CommSettings() {
           <div className="hint">{t("admin.comm.retentionHint")}</div>
         </div>
         <div className="field">
-          <label htmlFor="comm-model">{t("admin.comm.model")}</label>
-          <select id="comm-model" className="inp" value={choice(s.model)} disabled={save.isPending} onChange={(e) => pick("model", e.target.value)}>
-            <option value="">{t("admin.comm.notChosen")}</option>
-            {models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+          <label>{t("admin.comm.model")}</label>
+          <fieldset disabled={save.isPending} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <Select value={choice(s.model)} label={t("admin.comm.model")} onChange={(v) => pick("model", v)}
+              options={[{ value: "", label: t("admin.comm.notChosen") }, ...models]} />
+          </fieldset>
           {!s.model && s.enabled && <div className="hint warn-t">{t("admin.comm.modelMissing")}</div>}
         </div>
         <div className="field">
-          <label htmlFor="comm-emb">{t("admin.comm.embeddings")}</label>
-          <select id="comm-emb" className="inp" value={choice(s.embeddings)} disabled={save.isPending || !s.vectorsAvailable} onChange={(e) => pick("embeddings", e.target.value)}>
-            <option value="">{t("admin.comm.notChosen")}</option>
-            {models.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+          <label>{t("admin.comm.embeddings")}</label>
+          <fieldset disabled={save.isPending || !s.vectorsAvailable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <Select value={choice(s.embeddings)} label={t("admin.comm.embeddings")} onChange={(v) => pick("embeddings", v)}
+              options={[{ value: "", label: t("admin.comm.notChosen") }, ...models]} />
+          </fieldset>
           <div className={`hint${s.semantic ? "" : " warn-t"}`}>
             {!s.vectorsAvailable ? t("admin.comm.noVectors") : s.semantic ? t("admin.comm.embeddingsHint") : t("admin.comm.wordsOnly")}
           </div>
@@ -188,10 +189,10 @@ function CommSettings() {
               <tr key={x.id}>
                 <td><b>{x.title || x.name}</b>{!x.published && <div className="small muted">{t("admin.comm.unpublished")}</div>}</td>
                 <td>
-                  <select className="sel" value={x.adapter ?? ""} disabled={mark.isPending || x.commSource} onChange={(e) => mark.mutate({ id: x.id, adapter: e.target.value })} aria-label={t("admin.comm.adapter")}>
-                    <option value="">—</option>
-                    {sources.data!.adapters.map((a) => <option key={a} value={a}>{a}</option>)}
-                  </select>
+                  <fieldset disabled={mark.isPending || x.commSource} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                    <Select value={x.adapter ?? ""} label={t("admin.comm.adapter")} onChange={(v) => mark.mutate({ id: x.id, adapter: v })}
+                      options={[{ value: "", label: "—" }, ...sources.data!.adapters.map((a) => ({ value: a, label: a }))]} />
+                  </fieldset>
                 </td>
                 <td className="small">{x.commSources.map((c) => c.title).join(", ") || "—"}</td>
                 <td><Switch on={x.commSource} disabled={mark.isPending || !x.adapter} onChange={(on) => mark.mutate({ id: x.id, commSource: on })} label={<span className="sr-only">{t("admin.comm.isSource")}</span>} /></td>
