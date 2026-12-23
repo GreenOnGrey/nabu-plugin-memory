@@ -41,7 +41,7 @@ func (c Config) Manifest() map[string]any {
 			"adminSections": []map[string]any{{"key": "memory-admin", "labelKey": "admin.comm.title", "icon": "brain"}},
 		},
 		"mcp":           map[string]any{"url": "/mcp"},
-		"jobKinds":      []map[string]any{{"kind": "memory.collect", "timeoutSec": 3600, "maxAttempts": 3}, {"kind": "memory.digest", "timeoutSec": 600, "maxAttempts": 3}, {"kind": "memory.compact", "timeoutSec": 1800, "maxAttempts": 2}, {"kind": "memory.embed", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.cleanup", "timeoutSec": 600, "maxAttempts": 2}},
+		"jobKinds":      []map[string]any{{"kind": "memory.collect", "timeoutSec": 3600, "maxAttempts": 3}, {"kind": "memory.digest", "timeoutSec": 600, "maxAttempts": 3}, {"kind": "memory.compact", "timeoutSec": 1800, "maxAttempts": 2}, {"kind": "memory.embed", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.cleanup", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.levels", "timeoutSec": 300, "maxAttempts": 2}},
 		"serviceAgents": []string{"memory-collector"},
 		"lifecycle":     map[string]any{"userData": true},
 		"capabilities":  []string{"models", "mcp", "space"},

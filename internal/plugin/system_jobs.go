@@ -18,11 +18,13 @@ type systemJobSpec struct {
 }
 
 // systemJobs are the instance-level jobs of the plugin: night compaction,
-// vector recomputation and retention cleanup (FTR.NAB.MEM-0004 R4, R6).
+// vector recomputation, retention cleanup and hourly usage-level snapshots
+// (FTR.NAB.MEM-0004 R4, R6).
 var systemJobs = []systemJobSpec{
 	{Kind: "memory.compact", Schedule: "*/10 * * * *", Payload: map[string]any{"limit": 50}},
 	{Kind: "memory.embed", Schedule: "* * * * *", Payload: map[string]any{"limit": 250}},
 	{Kind: "memory.cleanup", Schedule: "30 3 * * *", Payload: map[string]any{}},
+	{Kind: "memory.levels", Schedule: "0 * * * *", Payload: map[string]any{}},
 }
 
 // reconcileSystemJobs makes sure the recurring instance jobs exist in the core
