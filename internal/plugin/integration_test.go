@@ -494,6 +494,82 @@ func TestPurgeRetentionKeepsArchivedAndOpenCommitments(t *testing.T) {
 	}
 }
 
+// FTR.NAB.MEM-0004, issue #35: the hourly memory.levels job snapshots note
+// levels and commitment counters into comm_level_days for the current UTC day
+// and replaces an earlier snapshot of the same day.
+func TestLevelsSnapshotWritesAndReplacesDay(t *testing.T) {
+	env := testEnvWith(t, nil)
+	uid := uuid.New()
+	tok := env.token(uid)
+	noteDay := insertNote(t, env.pool, uid, "Day note", "day summary")
+	noteWeek := insertNote(t, env.pool, uid, "Week note", "week summary")
+	mustExec(t, env.pool, `UPDATE comm_notes SET level='week' WHERE id=$1`, noteWeek)
+
+	now := time.Now().UTC()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	dayStr := day.Format(dateOnly)
+	// A stale snapshot of the same day has to be replaced.
+	mustExec(t, env.pool, `INSERT INTO comm_level_days (user_id, day, level, records) VALUES ($1,$2,'month',999)`, uid, dayStr)
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, note_id, text, direction, origin, state, due)
+		VALUES ($1,$2,'open','mine','collected','open',$3::date),
+		       ($1,$2,'overdue','mine','collected','open',$4::date)`,
+		uid, noteDay, day.AddDate(0, 0, 1).Format(dateOnly), day.AddDate(0, 0, -1).Format(dateOnly))
+	mustExec(t, env.pool, `INSERT INTO commitments (user_id, note_id, text, direction, origin, state, closed_at)
+		VALUES ($1,$2,'closed today','mine','collected','done',$3),
+		       ($1,$2,'closed yesterday','mine','collected','done',$4)`,
+		uid, noteDay, day.Add(12*time.Hour), day.AddDate(0, 0, -1).Add(12*time.Hour))
+
+	run := func() {
+		t.Helper()
+		status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.levels", tok, map[string]any{
+			"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.levels", "payload": map[string]any{},
+		})
+		if status != http.StatusOK || out["result"] != "ok" {
+			t.Fatalf("levels job: %d %+v", status, out)
+		}
+	}
+	levels := func() map[string]int {
+		t.Helper()
+		rows, err := env.pool.Query(context.Background(), `SELECT level, records FROM comm_level_days WHERE user_id=$1 AND day=$2`, uid, dayStr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]int{}
+		for rows.Next() {
+			var level string
+			var records int
+			if err := rows.Scan(&level, &records); err != nil {
+				t.Fatal(err)
+			}
+			out[level] = records
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	run()
+	got := levels()
+	if got["day"] != 1 || got["week"] != 1 || got["commitments_open"] != 2 || got["commitments_overdue"] != 1 ||
+		got["commitments_closed"] != 1 || got["month"] != 0 {
+		t.Fatalf("levels after snapshot: %+v", got)
+	}
+
+	// A later snapshot of the same day replaces the row values instead of adding a second set.
+	insertNote(t, env.pool, uid, "Another day note", "summary")
+	run()
+	got = levels()
+	if got["day"] != 2 || got["week"] != 1 || got["commitments_open"] != 2 || got["commitments_overdue"] != 1 || got["commitments_closed"] != 1 {
+		t.Fatalf("levels after second snapshot: %+v", got)
+	}
+	var rows int
+	if err := env.pool.QueryRow(context.Background(), `SELECT count(*) FROM comm_level_days WHERE user_id=$1 AND day=$2`, uid, dayStr).Scan(&rows); err != nil || rows != 5 {
+		t.Fatalf("level rows for day: %d %v", rows, err)
+	}
+}
+
 func TestReconcileSystemJobs(t *testing.T) {
 	var mu sync.Mutex
 	var created []map[string]any
@@ -536,18 +612,18 @@ func TestReconcileSystemJobs(t *testing.T) {
 	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
 	server := NewServer(env.cfg, env.pool)
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 3 {
+	if len(created) != 4 {
 		t.Fatalf("created system jobs: %+v", created)
 	}
 	kinds := map[string]string{}
 	for _, c := range created {
 		kinds[c["kind"].(string)] = c["schedule"].(string)
 	}
-	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" {
+	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" || kinds["memory.levels"] != "0 * * * *" {
 		t.Fatalf("system job kinds: %+v", kinds)
 	}
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 3 || getCalls != 3 {
+	if len(created) != 4 || getCalls != 4 {
 		t.Fatalf("second reconcile created=%d getCalls=%d", len(created), getCalls)
 	}
 	var raw string

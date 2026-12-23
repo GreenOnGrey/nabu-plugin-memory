@@ -122,6 +122,12 @@ func (s *Server) dispatchJob(w http.ResponseWriter, r *http.Request, kind string
 		}
 		writeJSON(w, map[string]any{"result": "ok", "notes": purged.Notes, "people": purged.People, "topics": purged.Topics})
 		return nil
+	case "memory.levels":
+		if err := s.comm.SnapshotLevels(r.Context()); err != nil {
+			return bad(http.StatusBadGateway, "levels: "+err.Error())
+		}
+		writeJSON(w, map[string]any{"result": "ok"})
+		return nil
 	default:
 		return bad(http.StatusNotFound, "unknown job kind")
 	}
