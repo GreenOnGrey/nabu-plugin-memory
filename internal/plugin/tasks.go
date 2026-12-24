@@ -125,7 +125,7 @@ func defaultTask(kind string) memoryTask {
 	return memoryTask{Kind: kind, Enabled: false, Settings: settings, Status: "off"}
 }
 
-func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID) ([]memoryTask, error) {
+func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID, collectDefault string) ([]memoryTask, error) {
 	byKind := map[string]memoryTask{}
 	rows, err := tx.Query(ctx, `SELECT `+memoryTaskCols+` FROM memory_tasks WHERE user_id=$1`, uid)
 	if err != nil {
@@ -148,7 +148,11 @@ func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID) ([]memo
 		if t, ok := byKind[kind]; ok {
 			out = append(out, t)
 		} else {
-			out = append(out, defaultTask(kind))
+			t := defaultTask(kind)
+			if kind == "collect" && collectDefault != "" {
+				t.Settings["interval"] = collectDefault
+			}
+			out = append(out, t)
 		}
 	}
 	return out, nil
@@ -156,10 +160,14 @@ func (s *CommStore) tasks(ctx context.Context, tx pgx.Tx, uid uuid.UUID) ([]memo
 
 func (s *CommStore) TasksHTTP(w http.ResponseWriter, r *http.Request) error {
 	uid := userID(claimsFrom(r.Context()))
+	iv, err := (&MemoryStore{Pool: s.Pool}).intervals(r.Context())
+	if err != nil {
+		return err
+	}
 	var out []memoryTask
-	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
+	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.tasks(r.Context(), tx, uid)
+		out, err = s.tasks(r.Context(), tx, uid, iv.DefaultInterval)
 		return err
 	})
 	if err != nil {
@@ -186,11 +194,22 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		return bad(http.StatusBadRequest, "invalid JSON body")
 	}
+	var available *CollectIntervals
+	if kind == "collect" {
+		iv, err := (&MemoryStore{Pool: s.Pool}).intervals(r.Context())
+		if err != nil {
+			return err
+		}
+		available = &iv
+	}
 	var out memoryTask
 	err := s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		t, err := scanMemoryTask(tx.QueryRow(r.Context(), `SELECT `+memoryTaskCols+` FROM memory_tasks WHERE user_id=$1 AND kind=$2`, uid, kind))
 		if err == pgx.ErrNoRows {
 			out = defaultTask(kind)
+			if available != nil {
+				out.Settings["interval"] = available.DefaultInterval
+			}
 		} else if err != nil {
 			return err
 		} else {
@@ -202,6 +221,12 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 		if in.Settings != nil {
 			for k, v := range in.Settings {
 				out.Settings[k] = v
+			}
+		}
+		if available != nil {
+			v, _ := out.Settings["interval"].(string)
+			if !availableInterval(v, available.AvailableIntervals) {
+				return badCode(http.StatusUnprocessableEntity, "invalid_interval", "interval is not available")
 			}
 		}
 		if out.Enabled {
@@ -232,6 +257,41 @@ type CollectIntervals struct {
 }
 
 var allIntervals = []string{"15m", "1h", "4h", "1d"}
+
+var intervalMinutes = map[string]int{"15m": 15, "1h": 60, "4h": 240, "1d": 1440}
+
+func availableInterval(interval string, list []string) bool {
+	for _, v := range list {
+		if v == interval {
+			return true
+		}
+	}
+	return false
+}
+
+// nearestInterval picks the first available interval above the current one;
+// when there is none, the closest available interval below it.
+func nearestInterval(current string, available map[string]bool, def string) string {
+	if available[current] {
+		return current
+	}
+	cur, ok := intervalMinutes[current]
+	if !ok {
+		return def
+	}
+	for _, candidate := range allIntervals {
+		if available[candidate] && intervalMinutes[candidate] > cur {
+			return candidate
+		}
+	}
+	for i := len(allIntervals) - 1; i >= 0; i-- {
+		candidate := allIntervals[i]
+		if available[candidate] && intervalMinutes[candidate] < cur {
+			return candidate
+		}
+	}
+	return def
+}
 
 func (s *MemoryStore) intervals(ctx context.Context) (CollectIntervals, error) {
 	out := CollectIntervals{AvailableIntervals: append([]string(nil), allIntervals...), DefaultInterval: "1h"}
@@ -269,20 +329,124 @@ func (s *MemoryStore) PutIntervalsHTTP(w http.ResponseWriter, r *http.Request) e
 		okSet[i] = true
 	}
 	if len(in.AvailableIntervals) == 0 {
-		return bad(http.StatusUnprocessableEntity, "at least one interval is required")
+		return badCode(http.StatusUnprocessableEntity, "invalid_interval", "at least one interval is required")
 	}
+	allowed := map[string]bool{}
 	for _, i := range in.AvailableIntervals {
 		if !okSet[i] {
-			return bad(http.StatusUnprocessableEntity, "unknown interval "+i)
+			return badCode(http.StatusUnprocessableEntity, "invalid_interval", "unknown interval "+i)
 		}
+		allowed[i] = true
+	}
+	if !allowed[in.DefaultInterval] {
+		return badCode(http.StatusUnprocessableEntity, "invalid_interval", "defaultInterval must be one of availableIntervals")
 	}
 	raw, _ := json.Marshal(in)
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO plugin_settings (key, value) VALUES ('memory_collect', $1)
-		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, raw); err != nil {
+	changed, err := s.migrateCollectTasks(r.Context(), in, func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), `INSERT INTO plugin_settings (key, value) VALUES ('memory_collect', $1)
+			ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`, raw)
+		return err
+	})
+	if err != nil {
 		return err
 	}
+	syncChangedTasks(r.Context(), &CommStore{Pool: s.Pool, CoreURL: s.CoreURL, Secret: s.Secret}, changed)
 	writeJSON(w, in)
 	return nil
+}
+
+type taskChange struct {
+	uid  uuid.UUID
+	task memoryTask
+}
+
+// migrateCollectTasks moves existing collect tasks whose interval is no longer
+// offered to the nearest available interval in one maintenance transaction.
+func (s *MemoryStore) migrateCollectTasks(ctx context.Context, in CollectIntervals, before func(pgx.Tx) error) ([]taskChange, error) {
+	allowed := map[string]bool{}
+	for _, i := range in.AvailableIntervals {
+		allowed[i] = true
+	}
+	var changed []taskChange
+	err := pgxBegin(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config('nabu.maintenance','on',true)`); err != nil {
+			return err
+		}
+		if before != nil {
+			if err := before(tx); err != nil {
+				return err
+			}
+		}
+		var err error
+		changed, err = migrateCollectTasksTx(ctx, tx, allowed, in.DefaultInterval)
+		if err != nil {
+			return err
+		}
+		comm := &CommStore{Pool: s.Pool, CoreURL: s.CoreURL, Secret: s.Secret}
+		for i := range changed {
+			if changed[i].task.JobID == nil {
+				continue
+			}
+			if err := comm.updateTaskJobSchedule(ctx, &changed[i].task); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return changed, nil
+}
+
+// migrateCollectTasksTx updates the tasks in the transaction prepared by
+// migrateCollectTasks: up first, down when there is no interval above.
+func migrateCollectTasksTx(ctx context.Context, tx pgx.Tx, allowed map[string]bool, def string) ([]taskChange, error) {
+	rows, err := tx.Query(ctx, `SELECT user_id, `+memoryTaskCols+` FROM memory_tasks WHERE kind='collect' FOR UPDATE`)
+	if err != nil {
+		return nil, err
+	}
+	var tasks []taskChange
+	for rows.Next() {
+		task, uid, err := scanMemoryTaskRow(rows, true)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tasks = append(tasks, taskChange{uid: uid, task: task})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var changed []taskChange
+	for i := range tasks {
+		cur, _ := tasks[i].task.Settings["interval"].(string)
+		if allowed[cur] {
+			continue
+		}
+		next := nearestInterval(cur, allowed, def)
+		tasks[i].task.Settings["interval"] = next
+		b, err := json.Marshal(tasks[i].task.Settings)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE memory_tasks SET settings=$3, updated_at=now() WHERE user_id=$1 AND kind=$2`,
+			tasks[i].uid, "collect", b); err != nil {
+			return nil, err
+		}
+		changed = append(changed, tasks[i])
+	}
+	return changed, nil
+}
+
+func syncChangedTasks(ctx context.Context, comm *CommStore, changed []taskChange) {
+	for i := range changed {
+		if changed[i].task.JobID != nil || !changed[i].task.Enabled || changed[i].task.Status != "active" {
+			continue
+		}
+		comm.syncTaskJob(ctx, changed[i].uid, &changed[i].task, nil)
+	}
 }
 
 func (s *CommStore) ConsentHTTP(w http.ResponseWriter, r *http.Request) error {
