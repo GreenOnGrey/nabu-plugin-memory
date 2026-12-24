@@ -163,6 +163,10 @@ func TestCommSettingsStateAndTasks(t *testing.T) {
 	if status != http.StatusOK || len(tasks["items"].([]any)) != 3 {
 		t.Fatalf("tasks: %d %+v", status, tasks)
 	}
+	collect := tasks["items"].([]any)[0].(map[string]any)
+	if settings := collect["settings"].(map[string]any); settings["interval"] != "4h" {
+		t.Fatalf("new collect default interval: %+v", collect)
+	}
 	status, task := env.json(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{
 		"enabled": true, "settings": map[string]any{"interval": "4h"}})
 	if status != http.StatusOK || task["status"] != "active" || task["enabled"] != true {
@@ -170,6 +174,120 @@ func TestCommSettingsStateAndTasks(t *testing.T) {
 	}
 	if status, _ := env.request(http.MethodPatch, "/memory-tasks/unknown", tok, map[string]any{"enabled": true}); status != http.StatusNotFound {
 		t.Fatalf("unknown task status %d", status)
+	}
+}
+
+func TestCollectIntervalsMigrateExistingTasks(t *testing.T) {
+	var mu sync.Mutex
+	patches := map[string]map[string]any{}
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, "/internal/v1/plugins/memory/jobs/") {
+			t.Errorf("unexpected core call: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		id := strings.TrimPrefix(r.URL.Path, "/internal/v1/plugins/memory/jobs/")
+		mu.Lock()
+		patches[id] = body
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer core.Close()
+	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
+	uid15, uid1d, uidUnknown, uidOff := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	job15, job1d, jobUnknown, jobOff := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings, job_id) VALUES
+		($1,'collect',true,'active','{"interval":"15m","roundTheClock":true}',$5),
+		($2,'collect',true,'active','{"interval":"1d"}',$6),
+		($3,'collect',true,'active','{"interval":"7m"}',$7),
+		($4,'collect',false,'off','{"interval":"15m"}',$8)`, uid15, uid1d, uidUnknown, uidOff, job15, job1d, jobUnknown, jobOff)
+	tok := env.token(uuid.New())
+
+	status, out := env.json(http.MethodPut, "/settings/memory-collect", tok, map[string]any{
+		"availableIntervals": []string{"1h", "4h"}, "defaultInterval": "4h"})
+	if status != http.StatusOK || out["defaultInterval"] != "4h" {
+		t.Fatalf("put intervals: %d %+v", status, out)
+	}
+	intervalOf := func(uid uuid.UUID) (string, map[string]any) {
+		t.Helper()
+		var raw []byte
+		if err := env.pool.QueryRow(context.Background(), `SELECT settings FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var settings map[string]any
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			t.Fatal(err)
+		}
+		interval, _ := settings["interval"].(string)
+		return interval, settings
+	}
+	checks := map[uuid.UUID]string{uid15: "1h", uid1d: "4h", uidUnknown: "4h", uidOff: "1h"}
+	for uid, want := range checks {
+		if got, settings := intervalOf(uid); got != want {
+			t.Fatalf("task %s interval = %q, want %q (%v)", uid, got, want, settings)
+		}
+	}
+	if _, settings := intervalOf(uid15); settings["roundTheClock"] != true {
+		t.Fatalf("settings were not preserved: %+v", settings)
+	}
+	mu.Lock()
+	gotPatches := len(patches)
+	p15, p1d, pUnknown, pOff := patches[job15.String()], patches[job1d.String()], patches[jobUnknown.String()], patches[jobOff.String()]
+	mu.Unlock()
+	if gotPatches != 4 {
+		t.Fatalf("core job patches = %d, want 4: %+v", gotPatches, patches)
+	}
+	for id, wantSchedule := range map[string]string{job15.String(): "0 * * * *", job1d.String(): "0 */4 * * *", jobUnknown.String(): "0 */4 * * *", jobOff.String(): "0 * * * *"} {
+		var body map[string]any
+		switch id {
+		case job15.String():
+			body = p15
+		case job1d.String():
+			body = p1d
+		case jobOff.String():
+			body = pOff
+		default:
+			body = pUnknown
+		}
+		if body == nil || body["schedule"] != wantSchedule || body["state"] != nil {
+			t.Fatalf("job %s patch = %+v, want schedule %q without state change", id, body, wantSchedule)
+		}
+	}
+
+	// The removed interval cannot be selected by a user, and the default must
+	// belong to the available set.
+	if status, errOut := env.json(http.MethodPatch, "/memory-tasks/collect", env.token(uid15), map[string]any{
+		"enabled": true, "settings": map[string]any{"interval": "15m"}}); status != http.StatusUnprocessableEntity ||
+		errOut["error"].(map[string]any)["code"] != "invalid_interval" {
+		t.Fatalf("unavailable interval patch: %d %+v", status, errOut)
+	}
+	if status, errOut := env.json(http.MethodPut, "/settings/memory-collect", tok, map[string]any{
+		"availableIntervals": []string{"1h", "4h"}, "defaultInterval": "1d"}); status != http.StatusUnprocessableEntity ||
+		errOut["error"].(map[string]any)["code"] != "invalid_interval" {
+		t.Fatalf("default outside available: %d %+v", status, errOut)
+	}
+
+	// Settings saved before this version (or a task imported later) converge
+	// on the next reconciliation tick without another admin save.
+	uidReconcile, jobReconcile := uuid.New(), uuid.New()
+	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings, job_id)
+		VALUES ($1,'collect',true,'active','{"interval":"15m"}',$2)`, uidReconcile, jobReconcile)
+	mustExec(t, env.pool, `UPDATE plugin_settings SET value='{"availableIntervals":["1h"],"defaultInterval":"1h"}' WHERE key='memory_collect'`)
+	mu.Lock()
+	patches = map[string]map[string]any{}
+	mu.Unlock()
+	NewServer(env.cfg, env.pool).reconcileCollectIntervals(context.Background())
+	if got, _ := intervalOf(uidReconcile); got != "1h" {
+		t.Fatalf("reconciled task interval = %q, want 1h", got)
+	}
+	mu.Lock()
+	body := patches[jobReconcile.String()]
+	mu.Unlock()
+	if body == nil || body["schedule"] != "0 * * * *" || body["state"] != nil {
+		t.Fatalf("reconciled job patch = %+v", body)
 	}
 }
 

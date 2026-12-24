@@ -120,6 +120,25 @@ func (c *CommStore) coreJobCall(ctx context.Context, method, path string, body a
 	return resp.StatusCode, data, nil
 }
 
+// updateTaskJobSchedule updates the cron and payload of an existing core job
+// without changing its state.
+func (c *CommStore) updateTaskJobSchedule(ctx context.Context, task *memoryTask) error {
+	if c.CoreURL == "" || c.Secret == "" || task.JobID == nil {
+		return nil
+	}
+	status, raw, err := c.coreJobCall(ctx, http.MethodPatch, "/jobs/"+task.JobID.String(), map[string]any{
+		"schedule": taskCron(task.Kind, task.Settings),
+		"payload":  map[string]any{"kind": task.Kind, "settings": task.Settings},
+	})
+	if err != nil {
+		return err
+	}
+	if status >= 400 {
+		return fmt.Errorf("memory task job update: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
 // syncTaskJob keeps the core plugin_jobs entry in step with a memory task
 // (FTR.NAB.PLG-0001 R6, FTR.NAB.MEM-0004 R6). It is best-effort: the task
 // settings are stored locally even if the core API is temporarily unavailable;
@@ -200,6 +219,24 @@ func (s *CommStore) jobInError(ctx context.Context, jobID uuid.UUID) bool {
 		return false
 	}
 	return job.State == "error"
+}
+
+// reconcileCollectIntervals moves collect tasks left on an interval that the
+// installation no longer offers to the nearest available one. It runs at startup
+// and periodically, so a settings change made before this version or a task
+// imported later converges without another admin save.
+func (s *Server) reconcileCollectIntervals(ctx context.Context) {
+	iv, err := (&MemoryStore{Pool: s.pool}).intervals(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "memory collect intervals query", "err", err)
+		return
+	}
+	changed, err := (&MemoryStore{Pool: s.pool, CoreURL: s.cfg.CoreURL, Secret: s.cfg.Secret}).migrateCollectTasks(ctx, iv, nil)
+	if err != nil {
+		slog.WarnContext(ctx, "memory collect intervals reconcile", "err", err)
+		return
+	}
+	syncChangedTasks(ctx, s.comm, changed)
 }
 
 // reconcileTaskJobs creates the core plugin_jobs entries for active memory

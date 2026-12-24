@@ -174,6 +174,7 @@ func Run(ctx context.Context, cfg Config) error {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
+			server.reconcileCollectIntervals(ctx)
 			server.reconcileSystemJobs(ctx)
 			server.reconcileTaskJobs(ctx)
 			select {
