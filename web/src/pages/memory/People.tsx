@@ -79,7 +79,10 @@ export function PeopleTab({ personId, onOpen, onClose, onTasks }: {
     queryFn: ({ pageParam }) => api.get<PeoplePage>(`/api/v1/people${qs({ q, cursor: pageParam ?? undefined, limit: 50 })}`),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
-  const items = useMemo<PersonSummary[]>(() => (list.data?.pages ?? []).flatMap((p) => p.items), [list.data]);
+  const items = useMemo<PersonSummary[]>(
+    () => (list.data?.pages ?? []).flatMap((p) => p.items ?? []).filter((p): p is PersonSummary => p != null),
+    [list.data],
+  );
   useEffect(() => {
     const el = sentinel.current;
     if (!el || !list.hasNextPage || list.isFetchingNextPage) return;

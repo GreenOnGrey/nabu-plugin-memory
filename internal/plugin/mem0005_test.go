@@ -136,6 +136,10 @@ func TestPeopleMergeAndCard(t *testing.T) {
 	if status != http.StatusOK || len(page["items"].([]any)) != 2 {
 		t.Fatalf("people list: %d %+v", status, page)
 	}
+	status, empty := env.json(http.MethodGet, "/people?q=несуществующий", tok, nil)
+	if status != http.StatusOK || empty["items"] == nil || len(empty["items"].([]any)) != 0 {
+		t.Fatalf("empty people search: %d %+v", status, empty)
+	}
 	status, card := env.json(http.MethodGet, "/people/"+anna.String(), tok, nil)
 	if status != http.StatusOK || len(card["suggestions"].([]any)) != 1 {
 		t.Fatalf("person card: %d %+v", status, card)
