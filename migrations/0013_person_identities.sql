@@ -18,6 +18,9 @@ CREATE POLICY comm_owner ON comm_person_identities USING (
   user_id = nullif(current_setting('nabu.user_id', true), '')::uuid
   OR current_setting('nabu.maintenance', true) = 'on'
 );
+-- The migration role is subject to FORCE RLS on comm_people; read existing
+-- contacts in maintenance mode or the backfill silently sees no rows.
+SELECT set_config('nabu.maintenance', 'on', true);
 INSERT INTO comm_person_identities (user_id, person_id, kind, value, value_key)
 SELECT user_id, id, 'email', btrim(email), lower(replace(btrim(email), 'ё', 'е'))
 FROM comm_people
