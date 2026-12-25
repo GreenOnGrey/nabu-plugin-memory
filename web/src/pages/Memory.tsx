@@ -12,6 +12,7 @@ import { Empty, Icon, Modal, useToast } from "@green-on-grey/ui-kit";
 import { CommTab, type CommFilter } from "./memory/Comm";
 import { CommitmentsTab } from "./memory/Commitments";
 import { MemoryTasksTab } from "./memory/MemoryTasks";
+import { isTagId, withSelectedTag } from "./memory/selection";
 
 const TABS = ["comm", "commitments", "facts", "tasks"] as const;
 type Tab = (typeof TABS)[number];
@@ -43,8 +44,26 @@ export function MemoryPage() {
   // R24: after the administrator switched the function off, what is collected stays visible
   const available = state.data?.available ?? false;
   const on = available && Boolean(state.data?.consentAt);
+  const personId = sp.get("person") ?? "";
+  const topicId = sp.get("topic") ?? "";
   const people = useQuery({ queryKey: keys.commTags("person"), enabled: on, queryFn: () => api.get<{ items: CommTag[] }>("/api/v1/comm/people") });
   const topics = useQuery({ queryKey: keys.commTags("topic"), enabled: on, queryFn: () => api.get<{ items: CommTag[] }>("/api/v1/comm/topics") });
+  const peopleItems = people.data?.items ?? [];
+  const topicItems = topics.data?.items ?? [];
+  // The lists of people and topics hold the first 200; a tag chosen by a digest link may be
+  // outside them (FTR.NAB.MEM-0001 R22, design §3.4). Read it by id so the chip and graph show it.
+  const selectedPerson = useQuery({
+    queryKey: keys.commTag("person", personId),
+    enabled: on && people.isSuccess && isTagId(personId) && !peopleItems.some((p) => p.id === personId),
+    retry: false,
+    queryFn: () => api.get<{ items: CommTag[] }>(`/api/v1/comm/people?id=${encodeURIComponent(personId)}`),
+  });
+  const selectedTopic = useQuery({
+    queryKey: keys.commTag("topic", topicId),
+    enabled: on && topics.isSuccess && isTagId(topicId) && !topicItems.some((p) => p.id === topicId),
+    retry: false,
+    queryFn: () => api.get<{ items: CommTag[] }>(`/api/v1/comm/topics?id=${encodeURIComponent(topicId)}`),
+  });
   const raw = sp.get("tab") as Tab | null;
   const tabs = TABS.filter((x) => x !== "tasks" || allowed); // nothing can be switched on while it is off
   const tab: Tab = available && raw && tabs.includes(raw) ? raw : "comm";
@@ -83,7 +102,9 @@ export function MemoryPage() {
       </div>
       {tab === "facts" && <FactsTab />}
       {tab === "comm" && (s.consentAt
-        ? <CommTab state={s} filter={filter} setFilter={(p) => patch(p as Record<string, string>)} people={people.data?.items ?? []} topics={topics.data?.items ?? []}
+        ? <CommTab state={s} filter={filter} setFilter={(p) => patch(p as Record<string, string>)}
+            people={withSelectedTag(peopleItems, selectedPerson.data?.items[0])}
+            topics={withSelectedTag(topicItems, selectedTopic.data?.items[0])}
             view={sp.get("view") === "graph" ? "graph" : "table"} setView={(v) => patch({ view: v === "graph" ? "graph" : null })}
             noteId={sp.get("note")} setNote={(id) => patch({ note: id, t: null })}
             audioAt={Number(sp.get("t")) > 0 ? Number(sp.get("t")) : undefined} />

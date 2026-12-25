@@ -15,6 +15,7 @@ export const keys = {
   commNote: (id: string) => ["comm", "note", id] as const,
   commGraph: (query: string) => ["comm", "graph", query] as const,
   commTags: (kind: string) => ["comm", "tags", kind] as const,
+  commTag: (kind: string, id: string) => ["comm", "tags", kind, id] as const,
   commitments: (query: string) => ["commitments", query] as const,
   memoryTasks: ["memoryTasks"] as const,
   tasks: (status: string) => ["tasks", status] as const,

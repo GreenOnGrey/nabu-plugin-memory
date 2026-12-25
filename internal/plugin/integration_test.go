@@ -355,6 +355,11 @@ func TestCommNotesCommitmentsTopicsAndMeetings(t *testing.T) {
 	if status != http.StatusOK || len(people["items"].([]any)) != 1 {
 		t.Fatalf("people list: %d %+v", status, people)
 	}
+	// A filter link names the tag by id: the chosen person may be outside the first page of the list.
+	status, byID := env.json(http.MethodGet, "/comm/people?id="+person["id"].(string), tok, nil)
+	if status != http.StatusOK || len(byID["items"].([]any)) != 1 || byID["items"].([]any)[0].(map[string]any)["label"] != "Alice" {
+		t.Fatalf("person by id: %d %+v", status, byID)
+	}
 	if status, _ := env.request(http.MethodPost, "/comm/people", tok, map[string]any{}); status != http.StatusUnprocessableEntity {
 		t.Fatalf("empty person status %d", status)
 	}
