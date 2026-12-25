@@ -266,7 +266,7 @@ func (s *CommStore) ListNotesHTTP(w http.ResponseWriter, r *http.Request) error 
 	var embModel string
 	semantic := false
 	if f.q != "" {
-		vec, embModel, semantic = s.queryVector(r.Context(), f.q)
+		vec, embModel, semantic = s.queryVector(r.Context(), uid, f.q)
 	}
 	items := []NoteView{}
 	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {

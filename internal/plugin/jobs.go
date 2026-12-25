@@ -251,27 +251,55 @@ func (s *Server) runEmbedJob(w http.ResponseWriter, r *http.Request, in jobReque
 		writeJSON(w, map[string]any{"result": "ok", "embedded": 0, "model": model})
 		return nil
 	}
-	texts := make([]string, len(items))
-	for i, it := range items {
-		if r := []rune(it.text); len(r) > 6000 {
-			texts[i] = string(r[:6000])
-		} else {
-			texts[i] = it.text
-		}
+	type embedBatch struct {
+		uid   uuid.UUID
+		items []noteForEmbed
+		texts []string
 	}
-	ans, err := s.coreEmbeddings(ctx, settings.Embeddings.ConnectionID, model, settings.ThinkingOff, texts)
-	if err != nil {
-		return err
+	type embeddedNote struct {
+		item  noteForEmbed
+		vec   []float32
+		model string
+	}
+	var batches []*embedBatch
+	byUser := map[uuid.UUID]*embedBatch{}
+	for _, it := range items {
+		b := byUser[it.uid]
+		if b == nil {
+			b = &embedBatch{uid: it.uid}
+			byUser[it.uid] = b
+			batches = append(batches, b)
+		}
+		text := it.text
+		if r := []rune(text); len(r) > 6000 {
+			text = string(r[:6000])
+		}
+		b.items = append(b.items, it)
+		b.texts = append(b.texts, text)
+	}
+	embedded := make([]embeddedNote, 0, len(items))
+	for _, b := range batches {
+		ans, err := s.coreEmbeddings(ctx, settings.Embeddings.ConnectionID, model, settings.ThinkingOff, b.uid.String(), b.texts)
+		if err != nil {
+			return err
+		}
+		embeddedModel := ans.Model
+		if embeddedModel == "" {
+			embeddedModel = model
+		}
+		for i, it := range b.items {
+			embedded = append(embedded, embeddedNote{item: it, vec: ans.Embeddings[i], model: embeddedModel})
+		}
 	}
 	err = pgxBegin(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT set_config('nabu.maintenance','on',true)`); err != nil {
 			return err
 		}
-		for i, it := range items {
+		for _, e := range embedded {
 			if _, err := tx.Exec(ctx, `INSERT INTO comm_note_vectors (user_id, note_id, model, embedding, embedded_at)
 				SELECT n.user_id, n.id, $3, $4::halfvec, now() FROM comm_notes n WHERE n.user_id=$1 AND n.id=$2
 				ON CONFLICT (user_id, note_id) DO UPDATE SET model=EXCLUDED.model, embedding=EXCLUDED.embedding, embedded_at=now()`,
-				it.uid, it.id, ans.Model, vectorLiteral(ans.Embeddings[i])); err != nil {
+				e.item.uid, e.item.id, e.model, vectorLiteral(e.vec)); err != nil {
 				return err
 			}
 		}
@@ -280,7 +308,7 @@ func (s *Server) runEmbedJob(w http.ResponseWriter, r *http.Request, in jobReque
 	if err != nil {
 		return err
 	}
-	writeJSON(w, map[string]any{"result": "ok", "embedded": len(items), "model": ans.Model})
+	writeJSON(w, map[string]any{"result": "ok", "embedded": len(embedded), "model": model})
 	return nil
 }
 

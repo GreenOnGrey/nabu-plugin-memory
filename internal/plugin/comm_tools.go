@@ -142,7 +142,7 @@ func (s *CommStore) mcpCommSearch(ctx context.Context, uid uuid.UUID, raw json.R
 	if in.Limit <= 0 || in.Limit > 20 {
 		in.Limit = 8
 	}
-	vec, embModel, semantic := s.queryVector(ctx, in.Query)
+	vec, embModel, semantic := s.queryVector(ctx, uid, in.Query)
 	var out strings.Builder
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		args := []any{uid, strings.TrimSpace(in.Query), strings.TrimSpace(in.Source), in.Limit}

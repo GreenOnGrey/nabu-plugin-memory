@@ -16,25 +16,29 @@ type embeddingsAnswer struct {
 	Model      string      `json:"model"`
 }
 
-func (s *Server) coreEmbeddings(ctx context.Context, connectionID, model string, thinkingOff bool, input []string) (*embeddingsAnswer, error) {
-	return coreEmbeddings(ctx, s.cfg.CoreURL, s.cfg.Secret, connectionID, model, thinkingOff, input)
+func (s *Server) coreEmbeddings(ctx context.Context, connectionID, model string, thinkingOff bool, userID string, input []string) (*embeddingsAnswer, error) {
+	return coreEmbeddings(ctx, s.cfg.CoreURL, s.cfg.Secret, connectionID, model, thinkingOff, userID, input)
 }
 
 // coreEmbeddings calls the core model gateway (FTR.NAB.MEM-0004 tech §3.5):
 // the provider key stays in the core, the plugin gets only vectors and model name.
-func coreEmbeddings(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, input []string) (*embeddingsAnswer, error) {
+func coreEmbeddings(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, userID string, input []string) (*embeddingsAnswer, error) {
 	if coreURL == "" {
 		return nil, bad(http.StatusServiceUnavailable, "NABU_CORE_URL is not configured")
 	}
 	if secret == "" {
 		return nil, bad(http.StatusServiceUnavailable, "PLUGIN_SECRET is not configured")
 	}
-	body, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"connectionId": connectionID,
 		"model":        model,
 		"thinkingOff":  thinkingOff,
 		"input":        input,
-	})
+	}
+	if userID != "" {
+		payload["userId"] = userID
+	}
+	body, _ := json.Marshal(payload)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -87,21 +91,25 @@ type chatAnswer struct {
 
 // coreChat calls the core model gateway (FTR.NAB.MEM-0004 tech §3.5): the
 // provider key stays in the core; the plugin receives the answer and cost.
-func coreChat(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, system, user string, jsonMode bool) (*chatAnswer, error) {
+func coreChat(ctx context.Context, coreURL, secret, connectionID, model string, thinkingOff bool, userID, system, user string, jsonMode bool) (*chatAnswer, error) {
 	if coreURL == "" {
 		return nil, bad(http.StatusServiceUnavailable, "NABU_CORE_URL is not configured")
 	}
 	if secret == "" {
 		return nil, bad(http.StatusServiceUnavailable, "PLUGIN_SECRET is not configured")
 	}
-	body, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"connectionId": connectionID,
 		"model":        model,
 		"thinkingOff":  thinkingOff,
 		"system":       system,
 		"user":         user,
 		"json":         jsonMode,
-	})
+	}
+	if userID != "" {
+		payload["userId"] = userID
+	}
+	body, _ := json.Marshal(payload)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,

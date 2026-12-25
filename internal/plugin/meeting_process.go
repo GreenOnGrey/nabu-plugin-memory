@@ -117,7 +117,7 @@ func (s *CommStore) processMeeting(ctx context.Context, uid, id uuid.UUID) {
 	if len([]rune(transcript)) > 24000 {
 		transcript = string([]rune(transcript)[:24000])
 	}
-	ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff,
+	ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff, uid.String(),
 		`Summarize the meeting transcript into JSON only: {"title":"...","summary":"...","topics":["..."]}. Keep decisions and agreements; do not invent facts.`, transcript, true)
 	if err != nil {
 		fail("model", err)

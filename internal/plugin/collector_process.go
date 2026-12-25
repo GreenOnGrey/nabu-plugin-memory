@@ -109,7 +109,7 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				content = string([]rune(content)[:24000])
 			}
 			prompt, _ := json.Marshal(map[string]any{"threadKey": t.Key, "dayKey": t.DayKey, "source": b.source, "today": time.Now().UTC().Format(time.DateOnly), "people": t.Names, "contents": content})
-			ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff,
+			ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff, uid.String(),
 				collectorInstructions+"\n\nReturn one JSON object only: {\"title\":\"...\",\"summary\":\"...\",\"topics\":[\"...\"],\"commitments\":[{\"text\":\"...\",\"direction\":\"mine|theirs|subordinate\",\"personEmail\":\"...\",\"personName\":\"...\",\"due\":\"YYYY-MM-DD\",\"basisMessageId\":\"...\"}]}. Never call tools in this step.", string(prompt), true)
 			if err != nil {
 				failed = "model"
