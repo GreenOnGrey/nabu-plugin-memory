@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommTag } from "../../api/types";
-import { withSelectedTag } from "./selection";
+import { isTagId, withSelectedTag } from "./selection";
 
 const person = (id: string, label: string): CommTag => ({ id, kind: "person", label, days: 1, notes: 1 });
 const topic = (id: string, label: string): CommTag => ({ id, kind: "topic", label, days: 1, notes: 1 });
@@ -27,5 +27,10 @@ describe("selected tag in the filter", () => {
   it("returns the list when nothing is selected", () => {
     const list = [person("p1", "Alice")];
     expect(withSelectedTag(list, undefined)).toBe(list);
+  });
+
+  it("accepts only UUID tag ids from the address", () => {
+    expect(isTagId("d98bb7dd-ae2e-4499-96b9-faaa7e8dc956")).toBe(true);
+    expect(isTagId("not-a-uuid")).toBe(false);
   });
 });

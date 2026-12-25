@@ -12,7 +12,7 @@ import { Empty, Icon, Modal, useToast } from "@green-on-grey/ui-kit";
 import { CommTab, type CommFilter } from "./memory/Comm";
 import { CommitmentsTab } from "./memory/Commitments";
 import { MemoryTasksTab } from "./memory/MemoryTasks";
-import { withSelectedTag } from "./memory/selection";
+import { isTagId, withSelectedTag } from "./memory/selection";
 
 const TABS = ["comm", "commitments", "facts", "tasks"] as const;
 type Tab = (typeof TABS)[number];
@@ -53,11 +53,15 @@ export function MemoryPage() {
   // The lists of people and topics hold the first 200; a tag chosen by a digest link may be
   // outside them (FTR.NAB.MEM-0001 R22, design §3.4). Read it by id so the chip and graph show it.
   const selectedPerson = useQuery({
-    queryKey: keys.commTag("person", personId), enabled: on && Boolean(personId) && !peopleItems.some((p) => p.id === personId),
+    queryKey: keys.commTag("person", personId),
+    enabled: on && people.isSuccess && isTagId(personId) && !peopleItems.some((p) => p.id === personId),
+    retry: false,
     queryFn: () => api.get<{ items: CommTag[] }>(`/api/v1/comm/people?id=${encodeURIComponent(personId)}`),
   });
   const selectedTopic = useQuery({
-    queryKey: keys.commTag("topic", topicId), enabled: on && Boolean(topicId) && !topicItems.some((p) => p.id === topicId),
+    queryKey: keys.commTag("topic", topicId),
+    enabled: on && topics.isSuccess && isTagId(topicId) && !topicItems.some((p) => p.id === topicId),
+    retry: false,
     queryFn: () => api.get<{ items: CommTag[] }>(`/api/v1/comm/topics?id=${encodeURIComponent(topicId)}`),
   });
   const raw = sp.get("tab") as Tab | null;
