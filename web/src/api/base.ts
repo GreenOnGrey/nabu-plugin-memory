@@ -18,6 +18,7 @@ export function getApiBase(): string {
 // on the core.
 const MEMORY_PREFIXES = [
   "/api/v1/memories",
+  "/api/v1/people",
   "/api/v1/comm",
   "/api/v1/commitments",
   "/api/v1/memory-tasks",

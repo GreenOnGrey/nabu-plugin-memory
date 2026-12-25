@@ -4,6 +4,8 @@ import { apiUrl, gatewayPath, loadRuntimeConfig, setApiBase } from "./base";
 describe("gatewayPath", () => {
   it("rewrites memory user routes through the plugin gateway", () => {
     expect(gatewayPath("/api/v1/comm/notes?limit=100")).toBe("/api/v1/plugins/memory/comm/notes?limit=100");
+    expect(gatewayPath("/api/v1/people?q=anna")).toBe("/api/v1/plugins/memory/people?q=anna");
+    expect(gatewayPath("/api/v1/people/123/merge")).toBe("/api/v1/plugins/memory/people/123/merge");
     expect(gatewayPath("/api/v1/memories/123")).toBe("/api/v1/plugins/memory/memories/123");
     expect(gatewayPath("/api/v1/memory-tasks/collect")).toBe("/api/v1/plugins/memory/memory-tasks/collect");
     expect(gatewayPath("/api/v1/channels")).toBe("/api/v1/plugins/memory/channels");
