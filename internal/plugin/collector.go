@@ -34,31 +34,40 @@ func adapterForSource(source string) (collect.Adapter, bool) {
 	return nil, false
 }
 
-func (s *CommStore) collectSources(ctx context.Context, uid uuid.UUID) ([]collectSourceRef, error) {
+// CollectCommitmentsEnabled reports the user's explicit switch for collecting
+// commitments (FTR.NAB.MEM-0005 R7, R8). Missing setting means off.
+func (s *CommStore) CollectCommitmentsEnabled(ctx context.Context, uid uuid.UUID) bool {
+	sources, enabled, err := s.collectSources(ctx, uid)
+	_ = sources
+	return err == nil && enabled
+}
+
+func (s *CommStore) collectSources(ctx context.Context, uid uuid.UUID) ([]collectSourceRef, bool, error) {
 	var raw []byte
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT settings FROM memory_tasks WHERE user_id=$1 AND kind='collect'`, uid).Scan(&raw)
 	})
 	if err == pgx.ErrNoRows {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var settings struct {
-		Sources []collectSourceRef `json:"sources"`
+		Sources            []collectSourceRef `json:"sources"`
+		CollectCommitments bool               `json:"collectCommitments"`
 	}
 	if err := json.Unmarshal(raw, &settings); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return settings.Sources, nil
+	return settings.Sources, settings.CollectCommitments, nil
 }
 
 // tickCollection creates batches from the changed threads of the user's
 // configured sources using the plugin-owned adapters and the core source tool
 // proxy (FTR.NAB.MEM-0004 R4).
 func (s *CommStore) tickCollection(ctx context.Context, uid uuid.UUID) (batches, threads int, err error) {
-	sources, err := s.collectSources(ctx, uid)
+	sources, collectCommitments, err := s.collectSources(ctx, uid)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -105,8 +114,8 @@ func (s *CommStore) tickCollection(ctx context.Context, uid uuid.UUID) (batches,
 		}
 		rawThreads, _ := json.Marshal(changes.Threads)
 		if err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `INSERT INTO comm_batches (user_id, item_id, source, threads, status, kind) VALUES ($1,$2,$3,$4,'queued','collect')`,
-				uid, ref.ItemID, ref.Source, rawThreads); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO comm_batches (user_id, item_id, source, threads, status, kind, collect_commitments)
+				VALUES ($1,$2,$3,$4,'queued','collect',$5)`, uid, ref.ItemID, ref.Source, rawThreads, collectCommitments); err != nil {
 				return err
 			}
 			_, err := tx.Exec(ctx, `INSERT INTO comm_cursors (user_id,item_id,source,cursor,pending_cursor) VALUES ($1,$2,$3,COALESCE(NULLIF($4,''),''),$5)

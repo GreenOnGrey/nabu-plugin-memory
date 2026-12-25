@@ -31,16 +31,17 @@ type collectedNote struct {
 }
 
 type queueBatch struct {
-	id      uuid.UUID
-	itemID  uuid.UUID
-	source  string
-	threads []collect.Thread
+	id                 uuid.UUID
+	itemID             uuid.UUID
+	source             string
+	threads            []collect.Thread
+	collectCommitments bool
 }
 
 func (s *CommStore) queuedBatches(ctx context.Context, uid uuid.UUID, limit int) ([]queueBatch, error) {
 	out := []queueBatch{}
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, item_id, source, threads FROM comm_batches
+		rows, err := tx.Query(ctx, `SELECT id, item_id, source, threads, collect_commitments FROM comm_batches
 			WHERE user_id=$1 AND status='queued' ORDER BY created_at LIMIT $2`, uid, limit)
 		if err != nil {
 			return err
@@ -49,7 +50,7 @@ func (s *CommStore) queuedBatches(ctx context.Context, uid uuid.UUID, limit int)
 		for rows.Next() {
 			var b queueBatch
 			var raw []byte
-			if err := rows.Scan(&b.id, &b.itemID, &b.source, &raw); err != nil {
+			if err := rows.Scan(&b.id, &b.itemID, &b.source, &raw, &b.collectCommitments); err != nil {
 				return err
 			}
 			_ = json.Unmarshal(raw, &b.threads)
@@ -109,8 +110,14 @@ func (s *CommStore) processQueuedCollection(ctx context.Context, uid uuid.UUID, 
 				content = string([]rune(content)[:24000])
 			}
 			prompt, _ := json.Marshal(map[string]any{"threadKey": t.Key, "dayKey": t.DayKey, "source": b.source, "today": time.Now().UTC().Format(time.DateOnly), "people": t.Names, "contents": content})
+			instructions := collectorInstructions
+			shape := "\n\nReturn one JSON object only: {\"title\":\"...\",\"summary\":\"...\",\"topics\":[\"...\"],\"commitments\":[{\"text\":\"...\",\"direction\":\"mine|theirs|subordinate\",\"personEmail\":\"...\",\"personName\":\"...\",\"due\":\"YYYY-MM-DD\",\"basisMessageId\":\"...\"}]}. Never call tools in this step."
+			if !b.collectCommitments {
+				instructions = collectorInstructionsNoCommitments
+				shape = "\n\nReturn one JSON object only: {\"title\":\"...\",\"summary\":\"...\",\"topics\":[\"...\"],\"commitments\":[]}. Never call tools in this step."
+			}
 			ans, err := coreChat(ctx, s.CoreURL, s.Secret, choice.ConnectionID, choice.Model, settings.ThinkingOff, uid.String(),
-				collectorInstructions+"\n\nReturn one JSON object only: {\"title\":\"...\",\"summary\":\"...\",\"topics\":[\"...\"],\"commitments\":[{\"text\":\"...\",\"direction\":\"mine|theirs|subordinate\",\"personEmail\":\"...\",\"personName\":\"...\",\"due\":\"YYYY-MM-DD\",\"basisMessageId\":\"...\"}]}. Never call tools in this step.", string(prompt), true)
+				instructions+shape, string(prompt), true)
 			if err != nil {
 				failed = "model"
 				break
@@ -245,6 +252,9 @@ func (s *CommStore) saveCollected(ctx context.Context, uid uuid.UUID, b queueBat
 			if _, err := tx.Exec(ctx, `INSERT INTO comm_note_tags (user_id,note_id,kind,tag_id) VALUES ($1,$2,'topic',$3) ON CONFLICT DO NOTHING`, uid, noteID, tid); err != nil {
 				return err
 			}
+		}
+		if !b.collectCommitments {
+			note.Commitments = nil
 		}
 		for _, c := range note.Commitments {
 			text := clipRunes(masked(strings.TrimSpace(c.Text)), 2000)

@@ -735,18 +735,18 @@ func TestReconcileSystemJobs(t *testing.T) {
 	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
 	server := NewServer(env.cfg, env.pool)
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 4 {
+	if len(created) != 5 {
 		t.Fatalf("created system jobs: %+v", created)
 	}
 	kinds := map[string]string{}
 	for _, c := range created {
 		kinds[c["kind"].(string)] = c["schedule"].(string)
 	}
-	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" || kinds["memory.levels"] != "0 * * * *" {
+	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" || kinds["memory.levels"] != "0 * * * *" || kinds["memory.review"] != "* * * * *" {
 		t.Fatalf("system job kinds: %+v", kinds)
 	}
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 4 || getCalls != 4 {
+	if len(created) != 5 || getCalls != 5 {
 		t.Fatalf("second reconcile created=%d getCalls=%d", len(created), getCalls)
 	}
 	var raw string
@@ -1167,6 +1167,13 @@ func TestMCPCollectorTools(t *testing.T) {
 	// User scope sees 7 tools; collector service scope sees 11 (including collector tools).
 	if n := len(mcpTools(tok)); n != 7 {
 		t.Fatalf("user tools count: %d", n)
+	}
+	// FTR.NAB.MEM-0005 R8: commitment tools are hidden from the collector until the user enables the switch.
+	if n := len(mcpTools(svcTok)); n != 9 {
+		t.Fatalf("service tools count without commitments: %d", n)
+	}
+	if status, _ := env.request(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{"settings": map[string]any{"collectCommitments": true}}); status != http.StatusOK {
+		t.Fatalf("enable collectCommitments: %d", status)
 	}
 	if n := len(mcpTools(svcTok)); n != 11 {
 		t.Fatalf("service tools count: %d", n)
@@ -1719,7 +1726,7 @@ func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
 	}
 	itemID := uuid.New()
 	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
-		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`)
+		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h","collectCommitments":true}`)
 	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
 		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
 	})

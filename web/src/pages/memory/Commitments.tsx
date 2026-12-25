@@ -2,12 +2,12 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client";
+import { api, ApiError } from "../../api/client";
 import { keys } from "../../api/queries";
 import type { CommTag, Commitment, Conversation } from "../../api/types";
 import { errorText } from "../../lib/errors";
 import { intlLocale } from "../../lib/i18n";
-import { Empty, Icon, useToast } from "@green-on-grey/ui-kit";
+import { Empty, Icon, Modal, useToast } from "@green-on-grey/ui-kit";
 import { TagChip, dueText } from "./tags";
 import { TagPicker } from "./TagPicker";
 
@@ -173,8 +173,55 @@ export function CommitmentsTab({ onTag, subordinates }: { onTag: (tag: CommTag) 
   const list = useCommitments(commitmentsQuery(direction, state, filter));
   const items = list.data ?? [];
   const convs = useQuery({ queryKey: keys.conversations(false), queryFn: () => api.get<{ items: Conversation[] }>("/api/v1/conversations?archived=false") });
+  const qc = useQueryClient();
+  const toast = useToast();
+  type BulkState = { selection: Record<string, unknown>; count: number; busy: boolean; changed?: boolean; error?: unknown };
+  const [bulk, setBulk] = useState<BulkState | null>(null);
   const mainId = convs.data?.items.find((x) => x.kind === "main")?.id;
   const chatPath = (id: string) => (id === mainId ? "/" : `/chat/${id}`);
+  const selection = () => ({
+    direction: direction || undefined,
+    personId: filter?.kind === "person" ? filter.id : undefined,
+    topicId: filter?.kind === "topic" ? filter.id : undefined,
+  });
+  const openBulk = async () => {
+    const sel = selection();
+    setBulk({ selection: sel, count: 0, busy: true });
+    try {
+      const r = await api.post<{ count: number }>("/api/v1/commitments/complete/preview", sel);
+      setBulk({ selection: sel, count: r.count, busy: false });
+    } catch (e) {
+      setBulk({ selection: sel, count: 0, busy: false, error: e });
+    }
+  };
+  const confirmBulk = async () => {
+    if (!bulk) return;
+    setBulk({ ...bulk, busy: true, error: undefined });
+    try {
+      const r = await api.post<{ completed: number }>("/api/v1/commitments/complete", { ...bulk.selection, expectedCount: bulk.count });
+      setBulk(null);
+      toast({ kind: "ok", title: t("comm.cm.completeDone", { count: r.completed }) });
+      qc.invalidateQueries({ queryKey: ["commitments"] });
+      qc.invalidateQueries({ queryKey: ["comm"] });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "selection_changed") {
+        const current = Number(e.details.currentCount ?? 0);
+        qc.invalidateQueries({ queryKey: ["commitments"] });
+        if (Number.isFinite(current) && current === 0) {
+          setBulk(null);
+          toast({ kind: "info", title: t("comm.cm.completeGone") });
+        } else {
+          setBulk({ ...bulk, count: Number.isFinite(current) ? current : 0, busy: false, changed: true });
+        }
+      } else {
+        setBulk({ ...bulk, busy: false, error: e });
+      }
+    }
+  };
+  const selectionText = [
+    t(`comm.cm.filter.${direction || "all"}`),
+    filter?.label,
+  ].filter(Boolean).join(" · ") || t("comm.cm.completeAllSelection");
   return (
     <>
       <div className="ctlrow" style={{ marginBottom: 12 }}>
@@ -189,6 +236,11 @@ export function CommitmentsTab({ onTag, subordinates }: { onTag: (tag: CommTag) 
           ))}
         </div>
         <TagPicker onPick={setFilter} />
+        <span className="grow" />
+        <button type="button" className="btn primary" disabled={state !== "open" || items.length === 0 || list.isFetching} onClick={() => void openBulk()}
+          title={state !== "open" ? t("comm.cm.completeClosed") : items.length === 0 ? t("comm.cm.completeEmpty") : undefined}>
+          {t("comm.cm.completeAll")}
+        </button>
       </div>
       {filter && (
         <div className="tgs cm-filter">
@@ -199,6 +251,29 @@ export function CommitmentsTab({ onTag, subordinates }: { onTag: (tag: CommTag) 
       {list.error && <div className="err-text">{errorText(t, list.error)}</div>}
       {list.data && items.length === 0 && <Empty icon="check" title={t(direction === "subordinate" && state === "open" ? "comm.cm.emptySubordinate" : state === "open" ? "comm.cm.empty" : "comm.cm.emptyClosed")} />}
       <CommitmentGroups items={items} row={(c) => <CommitmentRow key={c.id} c={c} onTag={onTag} chatPath={chatPath} />} />
+      {bulk && (
+        <Modal title={t("comm.cm.completeTitle")} onClose={() => { if (!bulk.busy) setBulk(null); }} footer={<>
+          <button className="btn ghost" disabled={bulk.busy} onClick={() => setBulk(null)}>{t("common.cancel")}</button>
+          {bulk.error
+            ? <button className="btn primary" disabled={bulk.busy} onClick={() => void openBulk()}>{t("comm.cm.completeRetry")}</button>
+            : <button className="btn primary" disabled={bulk.busy || bulk.count === 0} onClick={() => void confirmBulk()}>
+                {bulk.busy ? t("comm.cm.completeWorking") : t("comm.cm.completeConfirm", { count: bulk.count })}
+              </button>}
+        </>}>
+          {bulk.busy && bulk.count === 0 && !bulk.error
+            ? <p style={{ marginTop: 0 }}>{t("comm.cm.completeChecking")}</p>
+            : bulk.error
+              ? <div className="err-text">{errorText(t, bulk.error)}</div>
+              : (
+                <>
+                  <p style={{ marginTop: 0 }}>{t("comm.cm.completeText", { count: bulk.count })}</p>
+                  <div className="small muted">{t("comm.cm.completeSelection", { selection: selectionText })}</div>
+                  <div className="small muted" style={{ marginTop: 8 }}>{t("comm.cm.completeHint")}</div>
+                  {bulk.changed && <div className="nbar amber" style={{ marginTop: 10 }}><Icon name="alert" /><span>{t("comm.cm.completeChanged")}</span></div>}
+                </>
+              )}
+        </Modal>
+      )}
     </>
   );
 }

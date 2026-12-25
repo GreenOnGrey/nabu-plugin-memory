@@ -41,7 +41,7 @@ func (c Config) Manifest() map[string]any {
 			"adminSections": []map[string]any{{"key": "memory-admin", "labelKey": "admin.comm.title", "icon": "brain"}},
 		},
 		"mcp":           map[string]any{"url": "/mcp"},
-		"jobKinds":      []map[string]any{{"kind": "memory.collect", "timeoutSec": 3600, "maxAttempts": 3}, {"kind": "memory.digest", "timeoutSec": 600, "maxAttempts": 3}, {"kind": "memory.compact", "timeoutSec": 1800, "maxAttempts": 2}, {"kind": "memory.embed", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.cleanup", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.levels", "timeoutSec": 300, "maxAttempts": 2}},
+		"jobKinds":      []map[string]any{{"kind": "memory.collect", "timeoutSec": 3600, "maxAttempts": 3}, {"kind": "memory.digest", "timeoutSec": 600, "maxAttempts": 3}, {"kind": "memory.compact", "timeoutSec": 1800, "maxAttempts": 2}, {"kind": "memory.embed", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.cleanup", "timeoutSec": 600, "maxAttempts": 2}, {"kind": "memory.levels", "timeoutSec": 300, "maxAttempts": 2}, {"kind": "memory.review", "timeoutSec": 600, "maxAttempts": 2}},
 		"serviceAgents": []string{"memory-collector"},
 		"lifecycle":     map[string]any{"userData": true},
 		"capabilities":  []string{"models", "mcp", "space"},
@@ -130,6 +130,13 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/comm/usage/daily", handle(s.comm.UsageDailyHTTP))
 		r.Get("/comm/people", handle(s.comm.TagsHTTP("person")))
 		r.Post("/comm/people", handle(s.comm.CreatePersonHTTP))
+		r.Get("/people", handle(s.comm.PeopleHTTP))
+		r.Get("/people/{id}", handle(s.comm.PersonHTTP))
+		r.Patch("/people/{id}", handle(s.comm.PatchPersonHTTP))
+		r.Post("/people/{id}/merge", handle(s.comm.MergePersonHTTP))
+		r.Post("/people/{id}/review/refresh", handle(s.comm.ReviewRefreshHTTP))
+		r.Post("/commitments/complete/preview", handle(s.comm.CommitmentsCompletePreviewHTTP))
+		r.Post("/commitments/complete", handle(s.comm.CommitmentsCompleteHTTP))
 		r.Get("/comm/topics", handle(s.comm.TagsHTTP("topic")))
 		r.Patch("/comm/topics/{id}", handle(s.comm.RenameTopicHTTP))
 		r.Post("/comm/topics/{id}/merge", handle(s.comm.MergeTopicHTTP))
@@ -278,13 +285,20 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 	case "tools/list":
 		tools := []map[string]any{
 			{"name": "memory_save", "description": "Save a durable fact or preference of the user to long-term memory.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}, "pinned": map[string]any{"type": "boolean"}}, "required": []string{"text"}}},
-			{"name": "memory_search", "description": "Search the user's long-term memory by words.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}}},
+			{"name": "memory_search", "description": "Full-text search of the user's saved facts and preferences; all query words are required, word forms are matched.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 500}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 10}, "offset": map[string]any{"type": "integer", "minimum": 0, "maximum": 10000, "default": 0}}, "required": []string{"query"}}},
 			{"name": "memory_delete", "description": "Delete a record of the user's memory by id.", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}, "required": []string{"id"}}},
 		}
 		if comm != nil && comm.Consented(r.Context(), uid) {
 			tools = append(tools, commToolDefs()...)
 			if hasScope(r.Context(), "service") {
-				tools = append(tools, collectorToolDefs()...)
+				commitments := comm.CollectCommitmentsEnabled(r.Context(), uid)
+				for _, def := range collectorToolDefs() {
+					name, _ := def["name"].(string)
+					if !commitments && (name == "commitment_save" || name == "commitment_close") {
+						continue
+					}
+					tools = append(tools, def)
+				}
 			}
 		}
 		result = map[string]any{"tools": tools}
@@ -296,7 +310,11 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 		_ = json.Unmarshal(req.Params, &p)
 		var text string
 		var isErr bool
+		blockedCollectorTool := hasScope(r.Context(), "service") && (p.Name == "commitment_save" || p.Name == "commitment_close") &&
+			comm != nil && !comm.CollectCommitmentsEnabled(r.Context(), uid)
 		switch {
+		case blockedCollectorTool:
+			text, isErr = "unknown tool "+p.Name, true
 		case isCommTool(p.Name):
 			if comm == nil {
 				text, isErr = "the communications memory is unavailable", true

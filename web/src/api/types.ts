@@ -148,7 +148,9 @@ export type ChatEventData =
 
 export interface List<T> {
   items: T[];
-  nextCursor: string | null;
+  nextCursor?: string | null;
+  total?: number;
+  nextOffset?: number | null;
 }
 
 export interface Conversation {
@@ -256,6 +258,11 @@ export interface Message {
   createdAt: string;
 }
 
+export interface MemoryHighlight {
+  start: number;
+  end: number;
+}
+
 export interface Memory {
   id: string;
   text: string;
@@ -263,6 +270,60 @@ export interface Memory {
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
+  score?: number | null;
+  snippet?: string | null;
+  highlights?: MemoryHighlight[];
+}
+
+export interface PersonTopic {
+  id: string;
+  name: string;
+  count?: number;
+  lastAt: string;
+}
+
+export interface PersonSummary {
+  id: string;
+  name: string;
+  primaryEmail?: string;
+  lastAt: string;
+  topics: PersonTopic[];
+}
+
+export interface PeoplePage {
+  items: PersonSummary[];
+  nextCursor: string | null;
+}
+
+export interface PersonReview {
+  status: "none" | "pending" | "running" | "ready" | "failed";
+  summary?: string | null;
+  updatedAt?: string | null;
+  error?: string | null;
+  canRefresh: boolean;
+  refreshBlockedReason?: "comm_disabled" | "model_not_configured" | null;
+}
+
+export interface SimilarPerson {
+  person: { id: string; name: string; primaryEmail?: string };
+  reason: "same_name" | "same_initials" | "same_email" | "same_email_part";
+  counts?: { notes: number; topics: number; commitments: number; emails: number };
+}
+
+export interface PersonDetail {
+  id: string;
+  name: string;
+  emails: string[];
+  lastAt?: string | null;
+  topics: PersonTopic[];
+  review: PersonReview;
+  suggestions: SimilarPerson[];
+  counts?: { notes: number; topics: number; commitments: number; emails: number };
+}
+
+export interface MergeResult {
+  primaryId: string;
+  moved: { notes: number; topics: number; commitments: number; emails: number };
 }
 
 export interface TaskSchedule {
@@ -431,6 +492,8 @@ export interface CollectSettings {
   exclusions: { senders: string[]; folders: string[]; chats: string[] };
   /** FTR.NAB.ADM-0001 R8: the muted groups of VK Teams collected all the same. */
   includeMuted?: string[];
+  /** FTR.NAB.MEM-0005 R7: collect commitments from communications; off by default. */
+  collectCommitments?: boolean;
   /** FTR.NAB.MEM-0002 R3: the people whose promises the collection reports as «subordinates». */
   subordinates: Subordinates;
 }

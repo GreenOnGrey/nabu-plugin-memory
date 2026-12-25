@@ -5,7 +5,8 @@
       "facts": "Hechos",
       "comm": "Comunicaciones",
       "commitments": "Compromisos",
-      "tasks": "Tareas de memoria"
+      "tasks": "Tareas de memoria",
+      "people": "Personas"
     },
     "people": "Personas",
     "topics": "Temas",
@@ -131,7 +132,22 @@
       "subordinate": "deben los subordinados",
       "emptySubordinate": "No hay compromisos abiertos de subordinados",
       "fromMeeting": "de una reunión",
-      "moment": "momento de la grabación"
+      "moment": "momento de la grabación",
+      "completeAll": "Completar todos",
+      "completeDone": "Completados: {{count}}",
+      "completeAllSelection": "Todos los compromisos abiertos",
+      "completeClosed": "Disponible para compromisos abiertos",
+      "completeEmpty": "No hay compromisos abiertos en la selección",
+      "completeTitle": "¿Completar todos los compromisos?",
+      "completeRetry": "Reintentar",
+      "completeWorking": "Completando…",
+      "completeConfirm": "Completar {{count}}",
+      "completeChecking": "Contando compromisos en la selección…",
+      "completeText": "Se completarán {{count}} compromisos.",
+      "completeSelection": "Selección: {{selection}}",
+      "completeHint": "Cada uno se puede reabrir manualmente en la lista.",
+      "completeChanged": "La selección cambió. Comprueba el número y confirma de nuevo.",
+      "completeGone": "No quedan compromisos abiertos"
     },
     "digest": {
       "day": "No olvidar hoy",
@@ -256,7 +272,13 @@
         "none": "Aún no hay personas con email en sus comunicaciones; aparecerán tras la recogida.",
         "add": "Añadir un subordinado: nombre o email",
         "needsEmail": "hace falta email",
-        "remove": "Quitar al subordinado"
+        "remove": "Quitar al subordinado",
+        "needsCollectCommitments": "Funciona junto con la recopilación de compromisos; las personas seleccionadas se conservan."
+      },
+      "collectCommitments": {
+        "title": "Recopilar compromisos",
+        "switch": "Recopilar compromisos",
+        "hint": "Crear y cerrar compromisos a partir de mensajes. Sin este interruptor solo se recopilan notas y temas. Las notas antiguas no se releen."
       }
     },
     "level": {
@@ -352,7 +374,9 @@
     "manual": "añadido a mano",
     "editTitle": "Editar registro",
     "text": "Texto",
-    "pinned": "Tener siempre en cuenta"
+    "pinned": "Tener siempre en cuenta",
+    "searchTotal": "Encontrados: {{count}}",
+    "clearSearch": "Limpiar consulta"
   },
   "tasks": {
     "memory": {
@@ -517,5 +541,86 @@
       "subordinates": "Subordinados",
       "subordinatesHint": "Muestra los compromisos de subordinados; la recogida se configura en Memoria."
     }
+  },
+  "people": {
+    "search": "Buscar por nombre o email",
+    "empty": {
+      "title": "Aún no hay personas",
+      "text": "Aparecerán tras recopilar comunicaciones de correo, chats y reuniones.",
+      "action": "Ir a la recopilación"
+    },
+    "notFound": {
+      "title": "No se encontró a nadie",
+      "text": "Comprueba la escritura o limpia la búsqueda.",
+      "clear": "Limpiar búsqueda"
+    },
+    "loadError": {
+      "title": "No se pudieron cargar las personas",
+      "text": "El servicio de memoria no respondió. La lista no se ha perdido."
+    },
+    "retry": "Reintentar",
+    "loadingMore": "Cargando…",
+    "card": {
+      "label": "Tarjeta de persona",
+      "lastContact": "Último contacto · {{date}}",
+      "nameLabel": "Nombre y apellidos",
+      "save": "Guardar",
+      "saving": "Guardando…",
+      "saved": "Nombre guardado",
+      "emails": "Email",
+      "primaryEmail": "principal",
+      "emailsHint": "Direcciones de fuentes y contactos fusionados; no se pueden editar.",
+      "topics": "Temas",
+      "topicsEmpty": "Aún no hay temas",
+      "reviewTitle": "Resumen de la comunicación",
+      "changedTitle": "El contacto cambió",
+      "changedText": "Es posible que se haya fusionado en otra pestaña.",
+      "loadErrorTitle": "No se pudo abrir el contacto",
+      "loadErrorText": "El servicio de memoria no respondió.",
+      "refreshList": "Actualizar lista"
+    },
+    "review": {
+      "building": "Creando el resumen…",
+      "none": "Aún no hay resumen",
+      "error": "No se pudo actualizar: {{error}}",
+      "updating": "Actualizando",
+      "updated": "Actualizado {{date}}",
+      "refresh": "Actualizar",
+      "blocked": {
+        "comm_disabled": "Las comunicaciones están desactivadas por el administrador",
+        "model_not_configured": "El modelo de comunicaciones no está configurado"
+      }
+    },
+    "similar": {
+      "title": "Contactos similares",
+      "reason": {
+        "same_name": "Mismo nombre",
+        "same_initials": "Mismo apellido e iniciales",
+        "same_email": "Mismo email",
+        "same_email_part": "Misma parte del email y nombre"
+      }
+    },
+    "merge": {
+      "action": "Fusionar",
+      "title": "Fusionar contactos",
+      "stays": "Se quedará",
+      "joins": "Se unirá",
+      "swap": "Hacer principal el otro contacto",
+      "moved": "Se moverán: {{notes}} notas, {{topics}} temas, {{commitments}} compromisos, {{emails}} emails. Los vínculos duplicados no se duplican.",
+      "warning": "La fusión no se puede deshacer ni separar. Los mensajes futuros con el email y nombre antiguos se vincularán al contacto principal.",
+      "cancel": "Cancelar",
+      "confirm": "Fusionar",
+      "busy": "Fusionando…",
+      "done": "Contactos fusionados. El resumen se está actualizando"
+    },
+    "close": {
+      "title": "¿Cerrar sin guardar?",
+      "text": "El nombre modificado no se ha guardado.",
+      "keep": "Seguir editando",
+      "confirm": "Cerrar sin guardar"
+    }
+  },
+  "common": {
+    "close": "Close"
   }
 }

@@ -5,7 +5,8 @@
       "facts": "Fakten",
       "comm": "Kommunikation",
       "commitments": "Zusagen",
-      "tasks": "Gedächtnisaufgaben"
+      "tasks": "Gedächtnisaufgaben",
+      "people": "Personen"
     },
     "people": "Personen",
     "topics": "Themen",
@@ -131,7 +132,22 @@
       "subordinate": "Unterstellte schulden",
       "emptySubordinate": "Keine offenen Zusagen von Unterstellten",
       "fromMeeting": "aus einer Besprechung",
-      "moment": "Stelle der Aufnahme"
+      "moment": "Stelle der Aufnahme",
+      "completeAll": "Alle erledigen",
+      "completeDone": "Erledigt: {{count}}",
+      "completeAllSelection": "Alle offenen Zusagen",
+      "completeClosed": "Nur für offene Zusagen verfügbar",
+      "completeEmpty": "Keine offenen Zusagen in der Auswahl",
+      "completeTitle": "Alle Zusagen erledigen?",
+      "completeRetry": "Erneut versuchen",
+      "completeWorking": "Wird erledigt…",
+      "completeConfirm": "{{count}} erledigen",
+      "completeChecking": "Zusagen in der Auswahl werden gezählt…",
+      "completeText": "{{count}} Zusagen werden erledigt.",
+      "completeSelection": "Auswahl: {{selection}}",
+      "completeHint": "Jede kann in der Liste manuell wieder geöffnet werden.",
+      "completeChanged": "Die Auswahl hat sich geändert. Prüfen Sie die Zahl und bestätigen Sie erneut.",
+      "completeGone": "Keine offenen Zusagen mehr"
     },
     "digest": {
       "day": "Heute nicht vergessen",
@@ -256,7 +272,13 @@
         "none": "Noch keine Personen mit E-Mail in Ihren Kommunikationen; sie erscheinen nach dem Sammeln.",
         "add": "Unterstellte Person hinzufügen: Name oder E-Mail",
         "needsEmail": "E-Mail nötig",
-        "remove": "Unterstellte Person entfernen"
+        "remove": "Unterstellte Person entfernen",
+        "needsCollectCommitments": "Funktioniert zusammen mit dem Sammeln von Zusagen; ausgewählte Personen bleiben erhalten."
+      },
+      "collectCommitments": {
+        "title": "Zusagen sammeln",
+        "switch": "Zusagen sammeln",
+        "hint": "Zusagen aus Nachrichten erstellen und schließen. Ohne diesen Schalter werden nur Notizen und Themen gesammelt. Alte Notizen werden nicht neu gelesen."
       }
     },
     "level": {
@@ -352,7 +374,9 @@
     "manual": "manuell hinzugefügt",
     "editTitle": "Eintrag bearbeiten",
     "text": "Text",
-    "pinned": "Immer berücksichtigen"
+    "pinned": "Immer berücksichtigen",
+    "searchTotal": "Gefunden: {{count}}",
+    "clearSearch": "Abfrage leeren"
   },
   "tasks": {
     "memory": {
@@ -517,5 +541,86 @@
       "subordinates": "Unterstellte",
       "subordinatesHint": "Zeigt die Zusagen von Unterstellten; das Sammeln wird im Gedächtnis eingestellt."
     }
+  },
+  "people": {
+    "search": "Nach Name oder E-Mail suchen",
+    "empty": {
+      "title": "Noch keine Personen",
+      "text": "Sie erscheinen nach dem Sammeln von Kommunikation aus E-Mails, Chats und Besprechungen.",
+      "action": "Zum Sammeln"
+    },
+    "notFound": {
+      "title": "Niemand gefunden",
+      "text": "Prüfen Sie die Schreibweise oder leeren Sie die Suche.",
+      "clear": "Suche leeren"
+    },
+    "loadError": {
+      "title": "Personen konnten nicht geladen werden",
+      "text": "Der Speicherdienst antwortet nicht. Die Liste ist nicht verloren."
+    },
+    "retry": "Erneut versuchen",
+    "loadingMore": "Wird geladen…",
+    "card": {
+      "label": "Personenkarte",
+      "lastContact": "Letzter Kontakt · {{date}}",
+      "nameLabel": "Vor- und Nachname",
+      "save": "Speichern",
+      "saving": "Wird gespeichert…",
+      "saved": "Name gespeichert",
+      "emails": "E-Mail",
+      "primaryEmail": "primär",
+      "emailsHint": "Adressen aus Quellen und zusammengeführten Kontakten; sie können nicht bearbeitet werden.",
+      "topics": "Themen",
+      "topicsEmpty": "Noch keine Themen",
+      "reviewTitle": "Kommunikationsübersicht",
+      "changedTitle": "Kontakt geändert",
+      "changedText": "Vielleicht wurde er in einem anderen Tab zusammengeführt.",
+      "loadErrorTitle": "Kontakt konnte nicht geöffnet werden",
+      "loadErrorText": "Der Speicherdienst antwortet nicht.",
+      "refreshList": "Liste aktualisieren"
+    },
+    "review": {
+      "building": "Übersicht wird erstellt…",
+      "none": "Noch keine Übersicht",
+      "error": "Aktualisierung fehlgeschlagen: {{error}}",
+      "updating": "Wird aktualisiert",
+      "updated": "Aktualisiert {{date}}",
+      "refresh": "Aktualisieren",
+      "blocked": {
+        "comm_disabled": "Kommunikation ist vom Administrator deaktiviert",
+        "model_not_configured": "Das Kommunikationsmodell ist nicht konfiguriert"
+      }
+    },
+    "similar": {
+      "title": "Ähnliche Kontakte",
+      "reason": {
+        "same_name": "Gleicher Name",
+        "same_initials": "Gleicher Nachname und Initialen",
+        "same_email": "Gleiche E-Mail",
+        "same_email_part": "Gleicher E-Mail-Teil und Name"
+      }
+    },
+    "merge": {
+      "action": "Zusammenführen",
+      "title": "Kontakte zusammenführen",
+      "stays": "Bleibt",
+      "joins": "Wird angegliedert",
+      "swap": "Den anderen Kontakt als Hauptkontakt setzen",
+      "moved": "Wird verschoben: {{notes}} Notizen, {{topics}} Themen, {{commitments}} Zusagen, {{emails}} E-Mails. Doppelte Verknüpfungen werden nicht verdoppelt.",
+      "warning": "Das Zusammenführen kann nicht rückgängig gemacht oder getrennt werden. Künftige Nachrichten mit der alten E-Mail und dem alten Namen werden dem Hauptkontakt zugeordnet.",
+      "cancel": "Abbrechen",
+      "confirm": "Zusammenführen",
+      "busy": "Wird zusammengeführt…",
+      "done": "Kontakte zusammengeführt. Die Übersicht wird aktualisiert"
+    },
+    "close": {
+      "title": "Ohne Speichern schließen?",
+      "text": "Der geänderte Name wurde nicht gespeichert.",
+      "keep": "Weiter bearbeiten",
+      "confirm": "Ohne Speichern schließen"
+    }
+  },
+  "common": {
+    "close": "Close"
   }
 }
