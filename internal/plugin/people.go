@@ -385,7 +385,7 @@ func (s *CommStore) PeopleHTTP(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		var summaries []PersonSummary
+		summaries := make([]PersonSummary, 0, limit+1)
 		for rows.Next() {
 			var p PersonSummary
 			if err := rows.Scan(&p.ID, &p.Name, &p.PrimaryEmail, &p.LastAt); err != nil {
