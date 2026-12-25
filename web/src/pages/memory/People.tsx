@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Empty, Icon, Loading, Modal, SidePanel, useToast } from "@green-on-grey/ui-kit";
@@ -37,6 +37,38 @@ function topicTitle(t: PersonTopic, lng: string): string {
   if (t.count) parts.push(t.count);
   if (t.lastAt) parts.push(dateTime(t.lastAt, lng));
   return parts.join(" · ");
+}
+
+const TOPIC_PALETTES: [string, string][] = [
+  ["#7c3aed", "#a855f7"],
+  ["#6d4aff", "#8b5cf6"],
+  ["#8b5cf6", "#d946ef"],
+  ["#5b21b6", "#818cf8"],
+  ["#9333ea", "#6366f1"],
+  ["#a21caf", "#7c3aed"],
+];
+
+function topicPalette(name: string): [string, string] {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return TOPIC_PALETTES[h % TOPIC_PALETTES.length];
+}
+
+/** A topic pill of the cloud (FTR.NAB.MEM-0005 R2): its size follows the
+ * number of notes, and the violet palette varies by the topic name. */
+function topicStyle(topic: PersonTopic, max: number): CSSProperties {
+  const [from, to] = topicPalette(topic.name);
+  const share = Math.min(1, (topic.count ?? 1) / Math.max(1, max));
+  return {
+    display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999,
+    padding: `${Math.round(4 + share * 3)}px ${Math.round(10 + share * 5)}px`,
+    fontSize: Math.round(12 + share * 5), fontWeight: share >= 0.6 ? 600 : 500, lineHeight: 1.15,
+    color: `color-mix(in srgb, ${from} 72%, var(--text))`,
+    background: `linear-gradient(135deg, color-mix(in srgb, ${from} 28%, var(--surface)), color-mix(in srgb, ${to} 13%, var(--surface)))`,
+    border: `1px solid color-mix(in srgb, ${from} 55%, transparent)`,
+    boxShadow: `0 1px 0 color-mix(in srgb, ${from} 10%, transparent)`,
+    whiteSpace: "nowrap", maxWidth: "100%",
+  };
 }
 
 /** The People tab (FTR.NAB.MEM-0005 R1, R2): people from collected notes,
@@ -201,9 +233,10 @@ function PersonCard({ id, onClose, onOpen }: { id: string; onClose: () => void; 
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <section style={local.section}>
               <span style={local.sectionTitle}>{t("people.card.nameLabel")}</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input className="inp" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} aria-label={t("people.card.nameLabel")} />
-                <button className="btn primary" disabled={!dirty || !name.trim() || save.isPending} onClick={() => save.mutate()}>
+              <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+                <input className="inp" style={{ height: 40, flex: 1, minWidth: 0, boxSizing: "border-box" }} value={name} maxLength={200}
+                  onChange={(e) => setName(e.target.value)} aria-label={t("people.card.nameLabel")} />
+                <button className="btn primary" style={{ height: 40, flex: "none", boxSizing: "border-box" }} disabled={!dirty || !name.trim() || save.isPending} onClick={() => save.mutate()}>
                   {save.isPending ? t("people.card.saving") : t("people.card.save")}
                 </button>
               </div>
@@ -218,18 +251,24 @@ function PersonCard({ id, onClose, onOpen }: { id: string; onClose: () => void; 
                   <Icon name="mail" size={15} /> {email} {i === 0 && d.emails.length > 1 && <span className="small muted">{t("people.card.primaryEmail")}</span>}
                 </span>
               ))}
-              <span className="small muted">{t("people.card.emailsHint")}</span>
             </section>
 
             <section style={local.section}>
               <span style={local.sectionTitle}>{t("people.card.topics")}</span>
               {d.topics.length === 0 ? <span className="small muted">{t("people.card.topicsEmpty")}</span> : (
-                <div style={local.cloud}>
+                <div style={{ ...local.cloud, gap: 8, alignItems: "center", padding: "2px 0" }}>
                   {d.topics.map((topic) => {
-                    const size = 12 + Math.round(((topic.count ?? 1) / maxTopic) * 10);
+                    const palette = topicPalette(topic.name);
                     return (
-                      <span key={topic.id} className="chip v" title={topicTitle(topic, lng)} style={{ fontSize: size, padding: size >= 18 ? "4px 12px" : "2px 8px" }}>
-                        {topic.name}
+                      <span key={topic.id} title={topicTitle(topic, lng)} style={topicStyle(topic, maxTopic)}>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{topic.name}</span>
+                        {(topic.count ?? 1) > 1 && (
+                          <span style={{
+                            fontSize: 10, fontWeight: 600, lineHeight: "16px", minWidth: 16, height: 16, padding: "0 4px",
+                            borderRadius: 999, textAlign: "center",
+                            background: `color-mix(in srgb, ${palette[0]} 18%, transparent)`,
+                          }}>{topic.count}</span>
+                        )}
                       </span>
                     );
                   })}
