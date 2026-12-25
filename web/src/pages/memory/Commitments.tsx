@@ -237,7 +237,8 @@ export function CommitmentsTab({ onTag, subordinates }: { onTag: (tag: CommTag) 
         </div>
         <TagPicker onPick={setFilter} />
         <span className="grow" />
-        <button type="button" className="btn primary" disabled={state !== "open" || items.length === 0 || list.isFetching} onClick={() => void openBulk()}
+        <button type="button" className="btn primary" style={{ height: 36, padding: "0 14px", boxSizing: "border-box" }}
+          disabled={state !== "open" || items.length === 0 || list.isFetching} onClick={() => void openBulk()}
           title={state !== "open" ? t("comm.cm.completeClosed") : items.length === 0 ? t("comm.cm.completeEmpty") : undefined}>
           {t("comm.cm.completeAll")}
         </button>

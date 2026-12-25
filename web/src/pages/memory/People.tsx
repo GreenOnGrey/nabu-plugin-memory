@@ -33,10 +33,7 @@ const local = {
 };
 
 function topicTitle(t: PersonTopic, lng: string): string {
-  const parts = [];
-  if (t.count) parts.push(t.count);
-  if (t.lastAt) parts.push(dateTime(t.lastAt, lng));
-  return parts.join(" · ");
+  return t.lastAt ? dateTime(t.lastAt, lng) : "";
 }
 
 const TOPIC_PALETTES: [string, string][] = [
@@ -54,20 +51,16 @@ function topicPalette(name: string): [string, string] {
   return TOPIC_PALETTES[h % TOPIC_PALETTES.length];
 }
 
-/** A topic pill of the cloud (FTR.NAB.MEM-0005 R2): its size follows the
- * number of notes, and the violet palette varies by the topic name. */
+/** A word of the topic cloud (FTR.NAB.MEM-0005 R2): no pill, border or count;
+ * its size follows the number of notes and the violet hue varies by the topic. */
 function topicStyle(topic: PersonTopic, max: number): CSSProperties {
-  const [from, to] = topicPalette(topic.name);
+  const [from] = topicPalette(topic.name);
   const share = Math.min(1, (topic.count ?? 1) / Math.max(1, max));
   return {
-    display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999,
-    padding: `${Math.round(4 + share * 3)}px ${Math.round(10 + share * 5)}px`,
-    fontSize: Math.round(12 + share * 5), fontWeight: share >= 0.6 ? 600 : 500, lineHeight: 1.15,
-    color: `color-mix(in srgb, ${from} 72%, var(--text))`,
-    background: `linear-gradient(135deg, color-mix(in srgb, ${from} 28%, var(--surface)), color-mix(in srgb, ${to} 13%, var(--surface)))`,
-    border: `1px solid color-mix(in srgb, ${from} 55%, transparent)`,
-    boxShadow: `0 1px 0 color-mix(in srgb, ${from} 10%, transparent)`,
-    whiteSpace: "nowrap", maxWidth: "100%",
+    display: "inline-block", padding: "0 2px", whiteSpace: "nowrap", maxWidth: "100%",
+    fontSize: Math.round(12 + share * 14), fontWeight: share >= 0.75 ? 700 : share >= 0.45 ? 600 : 500,
+    lineHeight: 1.08, letterSpacing: share >= 0.75 ? "-.01em" : undefined,
+    color: `color-mix(in srgb, ${from} 68%, var(--text))`,
   };
 }
 
@@ -256,22 +249,12 @@ function PersonCard({ id, onClose, onOpen }: { id: string; onClose: () => void; 
             <section style={local.section}>
               <span style={local.sectionTitle}>{t("people.card.topics")}</span>
               {d.topics.length === 0 ? <span className="small muted">{t("people.card.topicsEmpty")}</span> : (
-                <div style={{ ...local.cloud, gap: 8, alignItems: "center", padding: "2px 0" }}>
-                  {d.topics.map((topic) => {
-                    const palette = topicPalette(topic.name);
-                    return (
-                      <span key={topic.id} title={topicTitle(topic, lng)} style={topicStyle(topic, maxTopic)}>
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{topic.name}</span>
-                        {(topic.count ?? 1) > 1 && (
-                          <span style={{
-                            fontSize: 10, fontWeight: 600, lineHeight: "16px", minWidth: 16, height: 16, padding: "0 4px",
-                            borderRadius: 999, textAlign: "center",
-                            background: `color-mix(in srgb, ${palette[0]} 18%, transparent)`,
-                          }}>{topic.count}</span>
-                        )}
-                      </span>
-                    );
-                  })}
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "baseline", gap: "2px 10px", padding: "2px 0" }}>
+                  {d.topics.map((topic) => (
+                    <span key={topic.id} title={topicTitle(topic, lng)} style={topicStyle(topic, maxTopic)}>
+                      {topic.name}
+                    </span>
+                  ))}
                 </div>
               )}
             </section>
