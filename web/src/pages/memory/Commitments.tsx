@@ -206,8 +206,13 @@ export function CommitmentsTab({ onTag, subordinates }: { onTag: (tag: CommTag) 
     } catch (e) {
       if (e instanceof ApiError && e.code === "selection_changed") {
         const current = Number(e.details.currentCount ?? 0);
-        setBulk({ ...bulk, count: Number.isFinite(current) ? current : 0, busy: false, changed: true });
         qc.invalidateQueries({ queryKey: ["commitments"] });
+        if (Number.isFinite(current) && current === 0) {
+          setBulk(null);
+          toast({ kind: "info", title: t("comm.cm.completeGone") });
+        } else {
+          setBulk({ ...bulk, count: Number.isFinite(current) ? current : 0, busy: false, changed: true });
+        }
       } else {
         setBulk({ ...bulk, busy: false, error: e });
       }

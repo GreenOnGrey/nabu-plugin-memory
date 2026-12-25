@@ -66,6 +66,7 @@ func TestFactsFullTextSearch(t *testing.T) {
 		"Любит договорённости с командой",
 		"Отчёт по релизу отправлен в пятницу",
 		"Договорённости по релизу обсудили вчера",
+		"Ёлка наряжена в офисе",
 	} {
 		if status, _ := env.request(http.MethodPost, "/memories", tok, map[string]any{"text": text}); status != http.StatusOK {
 			t.Fatalf("add fact: %d", status)
@@ -84,6 +85,9 @@ func TestFactsFullTextSearch(t *testing.T) {
 	}
 	if n, _ := count("договорённость", tok); n != 2 {
 		t.Fatalf("word form search: %d", n)
+	}
+	if n, _ := count("елка", tok); n != 1 {
+		t.Fatalf("yo folding: %d", n)
 	}
 	if n, _ := count("отчёт%20релиз", tok); n != 1 {
 		t.Fatalf("all words search: %d", n)

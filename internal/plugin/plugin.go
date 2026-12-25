@@ -291,7 +291,14 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 		if comm != nil && comm.Consented(r.Context(), uid) {
 			tools = append(tools, commToolDefs()...)
 			if hasScope(r.Context(), "service") {
-				tools = append(tools, collectorToolDefs()...)
+				commitments := comm.CollectCommitmentsEnabled(r.Context(), uid)
+				for _, def := range collectorToolDefs() {
+					name, _ := def["name"].(string)
+					if !commitments && (name == "commitment_save" || name == "commitment_close") {
+						continue
+					}
+					tools = append(tools, def)
+				}
 			}
 		}
 		result = map[string]any{"tools": tools}
@@ -303,7 +310,11 @@ func handleMCP(w http.ResponseWriter, r *http.Request, store *MemoryStore, comm 
 		_ = json.Unmarshal(req.Params, &p)
 		var text string
 		var isErr bool
+		blockedCollectorTool := hasScope(r.Context(), "service") && (p.Name == "commitment_save" || p.Name == "commitment_close") &&
+			comm != nil && !comm.CollectCommitmentsEnabled(r.Context(), uid)
 		switch {
+		case blockedCollectorTool:
+			text, isErr = "unknown tool "+p.Name, true
 		case isCommTool(p.Name):
 			if comm == nil {
 				text, isErr = "the communications memory is unavailable", true

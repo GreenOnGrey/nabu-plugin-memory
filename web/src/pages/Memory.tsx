@@ -68,13 +68,13 @@ export function MemoryPage() {
   const raw = sp.get("tab") as Tab | null;
   const tabs = TABS.filter((x) => x !== "tasks" || allowed); // nothing can be switched on while it is off
   const tab: Tab = available && raw && tabs.includes(raw) ? raw : "comm";
-  const patch = (values: Record<string, string | null>) => {
+  const patch = (values: Record<string, string | null>, push = false) => {
     const next = new URLSearchParams(sp);
     for (const [k, v] of Object.entries(values)) {
       if (v) next.set(k, v);
       else next.delete(k);
     }
-    setSp(next, { replace: true });
+    setSp(next, { replace: !push });
   };
   const filter: CommFilter = {
     q: sp.get("q") ?? "", person: sp.get("person") ?? "", topic: sp.get("topic") ?? "", source: sp.get("source") ?? "",
@@ -112,7 +112,7 @@ export function MemoryPage() {
         : invite)}
       {tab === "commitments" && (s.consentAt ? <CommitmentsTab onTag={openTag} subordinates={s.subordinates.enabled} /> : invite)}
       {tab === "people" && (s.consentAt
-        ? <PeopleTab personId={personId} onOpen={(id) => patch({ person: id })} onClose={() => patch({ person: null })} onTasks={() => patch({ tab: "tasks" })} />
+        ? <PeopleTab personId={personId} onOpen={(id) => patch({ person: id }, true)} onClose={() => patch({ person: null })} onTasks={() => patch({ tab: "tasks" })} />
         : invite)}
       {tab === "tasks" && <MemoryTasksTab state={s} />}
     </div>
@@ -141,11 +141,17 @@ function FactsTab() {
           <Icon name="search" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("memory.search")} aria-label={t("memory.search")} />
         </div>
+        {q && list.data && <span className="small muted">{t("memory.searchTotal", { count: list.data.total ?? list.data.items.length })}</span>}
         <span className="grow" />
         <button className="btn danger" onClick={() => setClearing(true)} disabled={!list.data?.items.length && !q}>{t("memory.clear")}</button>
         <button className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={15} />{t("memory.add")}</button>
       </div>
-      {list.data?.items.length === 0 && <Empty icon="brain" title={q ? t("memory.notFound") : t("memory.empty")}>{!q && t("memory.emptyHint")}</Empty>}
+      {list.data?.items.length === 0 && (
+        <Empty icon="brain" title={q ? t("memory.notFound") : t("memory.empty")}>
+          {!q && t("memory.emptyHint")}
+          {q && <div style={{ marginTop: 12 }}><button className="btn" onClick={() => setQ("")}>{t("memory.clearSearch")}</button></div>}
+        </Empty>
+      )}
       {list.data?.items.map((m) => (
         <div className="memrow" key={m.id}>
           <div>

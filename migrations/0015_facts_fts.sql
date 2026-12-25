@@ -7,7 +7,7 @@ ALTER TEXT SEARCH CONFIGURATION public.memory_fts
 ALTER TEXT SEARCH CONFIGURATION public.memory_fts
   ALTER MAPPING FOR word, hword, hword_part WITH russian_stem, simple;
 ALTER TABLE memories ADD COLUMN search_fts tsvector
-  GENERATED ALWAYS AS (to_tsvector('memory_fts', text)) STORED;
+  GENERATED ALWAYS AS (to_tsvector('memory_fts', replace(replace(text, 'ё', 'е'), 'Ё', 'Е'))) STORED;
 CREATE INDEX memories_search_fts ON memories USING gin (search_fts);
 
 -- +goose Down

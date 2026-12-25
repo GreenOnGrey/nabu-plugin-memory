@@ -148,7 +148,9 @@ export type ChatEventData =
 
 export interface List<T> {
   items: T[];
-  nextCursor: string | null;
+  nextCursor?: string | null;
+  total?: number;
+  nextOffset?: number | null;
 }
 
 export interface Conversation {

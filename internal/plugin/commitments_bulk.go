@@ -2,7 +2,9 @@ package plugin
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,7 +27,7 @@ func (b *completeBody) where(uid uuid.UUID) (string, []any, error) {
 	cond := ""
 	add := func(c string, v any) {
 		args = append(args, v)
-		cond += " AND " + replaceQuestion(c, len(args))
+		cond += " AND " + strings.Replace(c, "?", fmt.Sprintf("$%d", len(args)), 1)
 	}
 	if b.Direction != "" {
 		ds, err := commitmentDirections(b.Direction)
@@ -41,32 +43,6 @@ func (b *completeBody) where(uid uuid.UUID) (string, []any, error) {
 		add(`EXISTS (SELECT 1 FROM comm_note_tags t WHERE t.user_id=c.user_id AND t.note_id=c.note_id AND t.kind='topic' AND t.tag_id = ?)`, *b.TopicID)
 	}
 	return cond, args, nil
-}
-
-func replaceQuestion(c string, n int) string {
-	out := ""
-	for i := 0; i < len(c); i++ {
-		if c[i] == '?' {
-			out += "$" + itoa(n)
-			continue
-		}
-		out += string(c[i])
-	}
-	return out
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 func decodeComplete(r *http.Request) (completeBody, error) {

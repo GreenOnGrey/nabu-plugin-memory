@@ -146,7 +146,8 @@
       "completeText": "Se completarán {{count}} compromisos.",
       "completeSelection": "Selección: {{selection}}",
       "completeHint": "Cada uno se puede reabrir manualmente en la lista.",
-      "completeChanged": "La selección cambió. Comprueba el número y confirma de nuevo."
+      "completeChanged": "La selección cambió. Comprueba el número y confirma de nuevo.",
+      "completeGone": "No quedan compromisos abiertos"
     },
     "digest": {
       "day": "No olvidar hoy",
@@ -373,7 +374,9 @@
     "manual": "añadido a mano",
     "editTitle": "Editar registro",
     "text": "Texto",
-    "pinned": "Tener siempre en cuenta"
+    "pinned": "Tener siempre en cuenta",
+    "searchTotal": "Encontrados: {{count}}",
+    "clearSearch": "Limpiar consulta"
   },
   "tasks": {
     "memory": {

@@ -1168,6 +1168,13 @@ func TestMCPCollectorTools(t *testing.T) {
 	if n := len(mcpTools(tok)); n != 7 {
 		t.Fatalf("user tools count: %d", n)
 	}
+	// FTR.NAB.MEM-0005 R8: commitment tools are hidden from the collector until the user enables the switch.
+	if n := len(mcpTools(svcTok)); n != 9 {
+		t.Fatalf("service tools count without commitments: %d", n)
+	}
+	if status, _ := env.request(http.MethodPatch, "/memory-tasks/collect", tok, map[string]any{"settings": map[string]any{"collectCommitments": true}}); status != http.StatusOK {
+		t.Fatalf("enable collectCommitments: %d", status)
+	}
 	if n := len(mcpTools(svcTok)); n != 11 {
 		t.Fatalf("service tools count: %d", n)
 	}

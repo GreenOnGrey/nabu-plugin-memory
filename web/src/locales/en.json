@@ -146,7 +146,8 @@
       "completeText": "{{count}} commitments will be completed.",
       "completeSelection": "Selection: {{selection}}",
       "completeHint": "Each one can be reopened manually in the list.",
-      "completeChanged": "The selection has changed. Check the number and confirm again."
+      "completeChanged": "The selection has changed. Check the number and confirm again.",
+      "completeGone": "No open commitments left"
     },
     "digest": {
       "day": "Do not forget today",
@@ -373,7 +374,9 @@
     "manual": "added manually",
     "editTitle": "Edit record",
     "text": "Text",
-    "pinned": "Always keep in mind"
+    "pinned": "Always keep in mind",
+    "searchTotal": "Found: {{count}}",
+    "clearSearch": "Clear query"
   },
   "tasks": {
     "memory": {

@@ -269,9 +269,7 @@ func (s *MemoryStore) ListHTTP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var next any
-	if strings.TrimSpace(q) != "" && offset+len(items) < total {
-		next = offset + len(items)
-	} else if strings.TrimSpace(q) == "" && offset+len(items) < total {
+	if offset+len(items) < total {
 		next = offset + len(items)
 	}
 	writeJSON(w, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset, "nextOffset": next})

@@ -146,7 +146,8 @@
       "completeText": "将完成 {{count}} 个约定。",
       "completeSelection": "筛选：{{selection}}",
       "completeHint": "每个都可以在列表中手动重新打开。",
-      "completeChanged": "筛选结果已变化。请检查数量并再次确认。"
+      "completeChanged": "筛选结果已变化。请检查数量并再次确认。",
+      "completeGone": "没有未完成的约定了"
     },
     "digest": {
       "day": "今天别忘了",
@@ -373,7 +374,9 @@
     "manual": "手动添加",
     "editTitle": "编辑记录",
     "text": "内容",
-    "pinned": "始终考虑"
+    "pinned": "始终考虑",
+    "searchTotal": "找到：{{count}}",
+    "clearSearch": "清除查询"
   },
   "tasks": {
     "memory": {

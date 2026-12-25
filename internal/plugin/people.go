@@ -79,11 +79,12 @@ type PersonDetail struct {
 
 type personCursor struct {
 	LastAt time.Time `json:"lastAt"`
+	Name   string    `json:"name"`
 	ID     uuid.UUID `json:"id"`
 }
 
-func encodePersonCursor(t time.Time, id uuid.UUID) string {
-	raw, _ := json.Marshal(personCursor{LastAt: t, ID: id})
+func encodePersonCursor(t time.Time, name string, id uuid.UUID) string {
+	raw, _ := json.Marshal(personCursor{LastAt: t, Name: name, ID: id})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
@@ -357,12 +358,13 @@ func (s *CommStore) PeopleHTTP(w http.ResponseWriter, r *http.Request) error {
 	err = s.asUser(r.Context(), uid, func(tx pgx.Tx) error {
 		var curAt *time.Time
 		var curID *uuid.UUID
+		curName := ""
 		if cur != nil {
-			curAt, curID = &cur.LastAt, &cur.ID
+			curAt, curID, curName = &cur.LastAt, &cur.ID, cur.Name
 		}
 		rows, err := tx.Query(r.Context(), `
 			WITH agg AS (
-				SELECT p.id, COALESCE(NULLIF(p.name,''), p.name, COALESCE(p.email,''), '') AS name,
+				SELECT p.id, COALESCE(NULLIF(p.name,''), COALESCE(p.email,''), '') AS name,
 					COALESCE((SELECT i.value FROM comm_person_identities i
 						WHERE i.user_id=p.user_id AND i.person_id=p.id AND i.kind='email'
 						ORDER BY i.created_at, i.value LIMIT 1), COALESCE(p.email,'')) AS email,
@@ -377,8 +379,9 @@ func (s *CommStore) PeopleHTTP(w http.ResponseWriter, r *http.Request) error {
 				GROUP BY p.id, p.name, p.email
 			)
 			SELECT id, name, email, last_at FROM agg
-			WHERE ($4::timestamptz IS NULL OR (last_at, id) < ($4, $5::uuid))
-			ORDER BY last_at DESC, id DESC LIMIT $3`, uid, q, limit+1, curAt, curID)
+			WHERE ($4::timestamptz IS NULL OR last_at < $4
+			       OR (last_at = $4 AND (name > $5 OR (name = $5 AND id > $6::uuid))))
+			ORDER BY last_at DESC, name ASC, id ASC LIMIT $3`, uid, q, limit+1, curAt, curName, curID)
 		if err != nil {
 			return err
 		}
@@ -399,7 +402,7 @@ func (s *CommStore) PeopleHTTP(w http.ResponseWriter, r *http.Request) error {
 		if len(summaries) > limit {
 			summaries = summaries[:limit]
 			last := summaries[len(summaries)-1]
-			next := encodePersonCursor(last.LastAt, last.ID)
+			next := encodePersonCursor(last.LastAt, last.Name, last.ID)
 			out.NextCursor = &next
 		}
 		ids := make([]uuid.UUID, len(summaries))
@@ -687,24 +690,11 @@ func (s *CommStore) MergePersonHTTP(w http.ResponseWriter, r *http.Request) erro
 		if _, ok := similarReason(buildComparable(survivor, names[0], emails[0]), buildComparable(in.OtherID, names[1], emails[1])); !ok {
 			return badCode(http.StatusUnprocessableEntity, "not_similar_contact", "contacts are not similar")
 		}
-		var notes, topics, commitments, emailCount int
-		if err := tx.QueryRow(r.Context(), `SELECT count(DISTINCT note_id) FROM comm_note_tags
-			WHERE user_id=$1 AND kind='person' AND tag_id=$2`, uid, in.OtherID).Scan(&notes); err != nil {
+		counts, err := s.personCountsTx(r.Context(), tx, uid, in.OtherID)
+		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(r.Context(), `SELECT count(DISTINCT tt.tag_id) FROM comm_note_tags t
-			JOIN comm_note_tags tt ON tt.user_id=t.user_id AND tt.note_id=t.note_id AND tt.kind='topic'
-			WHERE t.user_id=$1 AND t.kind='person' AND t.tag_id=$2`, uid, in.OtherID).Scan(&topics); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM commitments
-			WHERE user_id=$1 AND person_id=$2`, uid, in.OtherID).Scan(&commitments); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM comm_person_identities
-			WHERE user_id=$1 AND person_id=$2 AND kind='email'`, uid, in.OtherID).Scan(&emailCount); err != nil {
-			return err
-		}
+		notes, topics, commitments, emailCount := counts.Notes, counts.Topics, counts.Commitments, counts.Emails
 		noteIDs := map[uuid.UUID]bool{}
 		rows, err := tx.Query(r.Context(), `SELECT DISTINCT note_id FROM comm_note_tags
 			WHERE user_id=$1 AND kind='person' AND tag_id=ANY($2)`, uid, []uuid.UUID{survivor, in.OtherID})
@@ -818,7 +808,7 @@ func upsertPerson(ctx context.Context, tx pgx.Tx, uid uuid.UUID, email, name str
 		var id uuid.UUID
 		if len(ids) == 1 {
 			id = ids[0]
-		} else if name != "" {
+		} else if len(ids) == 0 && name != "" {
 			// A person first met by name gets the email when the same name has no email yet.
 			err := tx.QueryRow(ctx, `SELECT p.id FROM comm_people p
 				WHERE p.user_id=$1 AND p.name_key=$2 AND COALESCE(p.email,'')=''
@@ -889,17 +879,11 @@ func upsertPersonNamed(ctx context.Context, tx pgx.Tx, uid uuid.UUID, name strin
 	if len(ids) == 1 {
 		return ids[0], nil
 	}
-	if len(ids) > 1 {
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND COALESCE(email,'')='' ORDER BY id LIMIT 1`, uid, key).Scan(&id)
-		if err == nil {
-			return id, nil
-		}
-		if err != pgx.ErrNoRows {
-			return uuid.Nil, err
-		}
-	}
 	var id uuid.UUID
+	if len(ids) > 1 {
+		err = tx.QueryRow(ctx, `INSERT INTO comm_people (user_id, email, name) VALUES ($1, NULL, $2) RETURNING id`, uid, name).Scan(&id)
+		return id, err
+	}
 	err = tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND COALESCE(email,'')='' ORDER BY id LIMIT 1`, uid, key).Scan(&id)
 	if err == nil {
 		return id, nil

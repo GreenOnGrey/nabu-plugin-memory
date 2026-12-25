@@ -34,6 +34,14 @@ func adapterForSource(source string) (collect.Adapter, bool) {
 	return nil, false
 }
 
+// CollectCommitmentsEnabled reports the user's explicit switch for collecting
+// commitments (FTR.NAB.MEM-0005 R7, R8). Missing setting means off.
+func (s *CommStore) CollectCommitmentsEnabled(ctx context.Context, uid uuid.UUID) bool {
+	sources, enabled, err := s.collectSources(ctx, uid)
+	_ = sources
+	return err == nil && enabled
+}
+
 func (s *CommStore) collectSources(ctx context.Context, uid uuid.UUID) ([]collectSourceRef, bool, error) {
 	var raw []byte
 	err := s.asUser(ctx, uid, func(tx pgx.Tx) error {
