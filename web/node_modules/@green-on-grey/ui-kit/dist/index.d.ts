@@ -4,6 +4,7 @@ export { Button, IconButton } from "./components/Button";
 export { Tabs } from "./components/Tabs";
 export { Menu } from "./components/Menu";
 export { Select, type SelectOption } from "./components/Select";
+export { Field, type FieldProps } from "./components/Field";
 export { TopBar, type LinkComponent, type TopBarSection } from "./components/TopBar";
 export { Graph, neighbours, type GraphNode, type GraphEdge, type GraphSelection, type GraphRow } from "./components/Graph";
 export { Chart, type ChartSeries } from "./components/Chart";
