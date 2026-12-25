@@ -143,7 +143,7 @@ func (s *Server) runCompactJob(w http.ResponseWriter, r *http.Request, in jobReq
 			text = string([]rune(text)[:12000])
 		}
 		ans, err := coreChat(ctx, s.cfg.CoreURL, s.cfg.Secret, choice.ConnectionID, choice.Model,
-			settings.ThinkingOff, compactSystem, text, true)
+			settings.ThinkingOff, g.userID.String(), compactSystem, text, true)
 		if err != nil {
 			failed++
 			continue
