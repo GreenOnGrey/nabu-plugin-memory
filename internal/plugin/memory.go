@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -14,21 +17,30 @@ import (
 )
 
 // MemoryStore is the long-term memory facts of users (FTR.NAB.CMN-0001 R6,
-// FTR.NAB.MEM-0004). It is the first domain slice moved from nabu-core.
+// FTR.NAB.MEM-0004, FTR.NAB.MEM-0005 R5).
 type MemoryStore struct {
 	Pool    *pgxpool.Pool
 	CoreURL string
 	Secret  string
 }
 
+// MemoryHighlight is a rune interval of the snippet that matched the query.
+type MemoryHighlight struct {
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
 // Record is one memory record.
 type Record struct {
-	ID        uuid.UUID `json:"id"`
-	Text      string    `json:"text"`
-	Source    string    `json:"source"`
-	Pinned    bool      `json:"pinned"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID         uuid.UUID         `json:"id"`
+	Text       string            `json:"text"`
+	Source     string            `json:"source"`
+	Pinned     bool              `json:"pinned"`
+	Score      *float64          `json:"score,omitempty"`
+	Snippet    string            `json:"snippet,omitempty"`
+	Highlights []MemoryHighlight `json:"highlights,omitempty"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
 }
 
 type httpError struct {
@@ -62,26 +74,139 @@ func cleanText(text string) (string, error) {
 	return text, nil
 }
 
-func (s *MemoryStore) list(ctx context.Context, uid uuid.UUID, q string, limit int) ([]Record, error) {
-	if limit <= 0 || limit > 100 {
+// factQuery turns the user's words into a safe tsquery: all words are
+// required, the last word is a prefix, earlier words are whole lexemes.
+func factQuery(q string) (string, error) {
+	q = strings.TrimSpace(q)
+	if utf8.RuneCountInString(q) > 500 {
+		return "", badCode(http.StatusUnprocessableEntity, "invalid_query", "the query is longer than 500 characters")
+	}
+	q = strings.ToLower(strings.ReplaceAll(q, "ё", "е"))
+	var words []string
+	for _, raw := range strings.Fields(q) {
+		var b strings.Builder
+		for _, r := range raw {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				b.WriteRune(r)
+			}
+		}
+		if b.Len() > 0 {
+			words = append(words, b.String())
+		}
+	}
+	if len(words) == 0 {
+		return "", badCode(http.StatusUnprocessableEntity, "invalid_query", "the query has no words")
+	}
+	parts := make([]string, len(words))
+	for i, w := range words {
+		parts[i] = w
+		if i == len(words)-1 {
+			parts[i] = w + ":*"
+		}
+	}
+	return strings.Join(parts, " & "), nil
+}
+
+func parseHeadline(marked string) (string, []MemoryHighlight) {
+	var b strings.Builder
+	var out []MemoryHighlight
+	runePos := 0
+	start := -1
+	rs := []rune(marked)
+	for i := 0; i < len(rs); i++ {
+		if i+1 < len(rs) && rs[i] == '[' && rs[i+1] == '[' {
+			start = runePos
+			i++
+			continue
+		}
+		if i+1 < len(rs) && rs[i] == ']' && rs[i+1] == ']' {
+			if start >= 0 && runePos > start {
+				out = append(out, MemoryHighlight{Start: start, End: runePos})
+			}
+			start = -1
+			i++
+			continue
+		}
+		b.WriteRune(rs[i])
+		runePos++
+	}
+	return b.String(), out
+}
+
+func queryInt(r *http.Request, name string, def, min, max int) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < min || n > max {
+		return 0, badCode(http.StatusUnprocessableEntity, "invalid_query", name+" is out of range")
+	}
+	return n, nil
+}
+
+func (s *MemoryStore) list(ctx context.Context, uid uuid.UUID, q string, limit, offset int) ([]Record, int, error) {
+	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, text, source, pinned, created_at, updated_at FROM memories
-		WHERE user_id=$1 AND ($2='' OR search_vector @@ plainto_tsquery('simple', $2) OR `+foldE("text")+` LIKE '%' || `+foldE("$2")+` || '%')
-		ORDER BY updated_at DESC, id DESC LIMIT $3`, uid, strings.TrimSpace(q), limit)
+	if offset < 0 {
+		offset = 0
+	}
+	q = strings.TrimSpace(q)
+	out := []Record{}
+	if q == "" {
+		var total int
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM memories WHERE user_id=$1`, uid).Scan(&total); err != nil {
+			return nil, 0, err
+		}
+		rows, err := s.Pool.Query(ctx, `SELECT id, text, source, pinned, created_at, updated_at FROM memories
+			WHERE user_id=$1 ORDER BY updated_at DESC, id DESC LIMIT $2 OFFSET $3`, uid, limit, offset)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r Record
+			if err := rows.Scan(&r.ID, &r.Text, &r.Source, &r.Pinned, &r.CreatedAt, &r.UpdatedAt); err != nil {
+				return nil, 0, err
+			}
+			out = append(out, r)
+		}
+		return out, total, rows.Err()
+	}
+	tsq, err := factQuery(q)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	var total int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM memories
+		WHERE user_id=$1 AND search_fts @@ to_tsquery('memory_fts', $2)`, uid, tsq).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT m.id, m.text, m.source, m.pinned, m.created_at, m.updated_at,
+		       ts_rank_cd(m.search_fts, q.query, 32) AS score,
+		       ts_headline('memory_fts', m.text, q.query,
+		         'MaxWords=24,MinWords=8,StartSel=[[,StopSel=]]') AS snippet
+		FROM memories m
+		JOIN LATERAL (SELECT to_tsquery('memory_fts', $2) AS query) q ON true
+		WHERE m.user_id=$1 AND m.search_fts @@ q.query
+		ORDER BY score DESC, m.pinned DESC, m.updated_at DESC, m.id
+		LIMIT $3 OFFSET $4`, uid, tsq, limit, offset)
+	if err != nil {
+		return nil, 0, err
 	}
 	defer rows.Close()
-	out := []Record{}
 	for rows.Next() {
 		var r Record
-		if err := rows.Scan(&r.ID, &r.Text, &r.Source, &r.Pinned, &r.CreatedAt, &r.UpdatedAt); err != nil {
-			return nil, err
+		var marked string
+		if err := rows.Scan(&r.ID, &r.Text, &r.Source, &r.Pinned, &r.CreatedAt, &r.UpdatedAt, &r.Score, &marked); err != nil {
+			return nil, 0, err
 		}
+		r.Snippet, r.Highlights = parseHeadline(marked)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func (s *MemoryStore) add(ctx context.Context, uid uuid.UUID, text, source string, pinned bool) (*Record, error) {
@@ -130,11 +255,26 @@ func (s *MemoryStore) del(ctx context.Context, uid, id uuid.UUID) error {
 
 func (s *MemoryStore) ListHTTP(w http.ResponseWriter, r *http.Request) error {
 	uid := userID(claimsFrom(r.Context()))
-	items, err := s.list(r.Context(), uid, r.URL.Query().Get("q"), 100)
+	limit, err := queryInt(r, "limit", 50, 1, 200)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, map[string]any{"items": items})
+	offset, err := queryInt(r, "offset", 0, 0, 10000)
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query().Get("q")
+	items, total, err := s.list(r.Context(), uid, q, limit, offset)
+	if err != nil {
+		return err
+	}
+	var next any
+	if strings.TrimSpace(q) != "" && offset+len(items) < total {
+		next = offset + len(items)
+	} else if strings.TrimSpace(q) == "" && offset+len(items) < total {
+		next = offset + len(items)
+	}
+	writeJSON(w, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset, "nextOffset": next})
 	return nil
 }
 
@@ -205,7 +345,7 @@ func (s *MemoryStore) ClearHTTP(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// MCPCall executes one of the moved memory tools.
+// MCPCall executes one of the memory tools.
 func (s *MemoryStore) MCPCall(ctx context.Context, uid uuid.UUID, name string, args json.RawMessage) (string, bool) {
 	switch name {
 	case "memory_save":
@@ -223,21 +363,34 @@ func (s *MemoryStore) MCPCall(ctx context.Context, uid uuid.UUID, name string, a
 		return fmt.Sprintf("Saved to memory (id %s): %s", rec.ID, rec.Text), false
 	case "memory_search":
 		var in struct {
-			Query string `json:"query"`
+			Query  string `json:"query"`
+			Limit  int    `json:"limit"`
+			Offset int    `json:"offset"`
 		}
-		_ = json.Unmarshal(args, &in)
-		items, err := s.list(ctx, uid, in.Query, 20)
+		if err := json.Unmarshal(args, &in); err != nil || strings.TrimSpace(in.Query) == "" {
+			return "invalid arguments: query is required", true
+		}
+		if in.Limit <= 0 {
+			in.Limit = 10
+		}
+		if in.Limit > 50 {
+			return "invalid arguments: limit is up to 50", true
+		}
+		if in.Offset < 0 || in.Offset > 10000 {
+			return "invalid arguments: offset is out of range", true
+		}
+		items, total, err := s.list(ctx, uid, in.Query, in.Limit, in.Offset)
 		if err != nil {
 			return err.Error(), true
 		}
-		if len(items) == 0 {
-			return "No records found.", false
+		var next any
+		if in.Offset+len(items) < total {
+			next = in.Offset + len(items)
 		}
-		var b strings.Builder
-		for _, rec := range items {
-			fmt.Fprintf(&b, "- [%s] %s\n", rec.ID, rec.Text)
-		}
-		return b.String(), false
+		payload, _ := json.Marshal(map[string]any{
+			"total": total, "limit": in.Limit, "offset": in.Offset, "nextOffset": next, "items": items,
+		})
+		return string(payload), false
 	case "memory_delete":
 		var in struct {
 			ID string `json:"id"`

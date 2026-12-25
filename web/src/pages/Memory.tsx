@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -11,10 +11,11 @@ import { dateTime } from "../lib/format";
 import { Empty, Icon, Modal, useToast } from "@green-on-grey/ui-kit";
 import { CommTab, type CommFilter } from "./memory/Comm";
 import { CommitmentsTab } from "./memory/Commitments";
+import { PeopleTab } from "./memory/People";
 import { MemoryTasksTab } from "./memory/MemoryTasks";
 import { isTagId, withSelectedTag } from "./memory/selection";
 
-const TABS = ["comm", "commitments", "facts", "tasks"] as const;
+const TABS = ["comm", "commitments", "people", "facts", "tasks"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Memory (FTR.NAB.CMN-0001 R6; FTR.NAB.CMN-0003 R18, design §2): the facts
@@ -110,6 +111,9 @@ export function MemoryPage() {
             audioAt={Number(sp.get("t")) > 0 ? Number(sp.get("t")) : undefined} />
         : invite)}
       {tab === "commitments" && (s.consentAt ? <CommitmentsTab onTag={openTag} subordinates={s.subordinates.enabled} /> : invite)}
+      {tab === "people" && (s.consentAt
+        ? <PeopleTab personId={personId} onOpen={(id) => patch({ person: id })} onClose={() => patch({ person: null })} onTasks={() => patch({ tab: "tasks" })} />
+        : invite)}
       {tab === "tasks" && <MemoryTasksTab state={s} />}
     </div>
   );
@@ -124,7 +128,7 @@ function FactsTab() {
   const [clearing, setClearing] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
-  const list = useQuery({ queryKey: keys.memories(q), queryFn: () => api.get<List<Memory>>(`/api/v1/memories?limit=200&q=${encodeURIComponent(q)}`) });
+  const list = useQuery({ queryKey: keys.memories(q), queryFn: () => api.get<List<Memory>>(`/api/v1/memories?limit=200&offset=0&q=${encodeURIComponent(q)}`) });
   const inv = () => qc.invalidateQueries({ queryKey: ["memories"] });
   const del = useMutation({ mutationFn: (id: string) => api.del(`/api/v1/memories/${id}`), onSuccess: inv, onError: (e) => toast({ kind: "error", title: errorText(t, e) }) });
   const clear = useMutation({ mutationFn: () => api.del("/api/v1/memories", { confirm: "all" }), onSuccess: () => { inv(); setClearing(false); } });
@@ -145,7 +149,9 @@ function FactsTab() {
       {list.data?.items.map((m) => (
         <div className="memrow" key={m.id}>
           <div>
-            {m.pinned && <Icon name="pin" size={14} className="muted" />} {m.text}
+            {m.pinned && <Icon name="pin" size={14} className="muted" />} {q && m.snippet
+              ? <Highlighted text={m.snippet} highlights={m.highlights ?? []} />
+              : m.text}
             <div className="small muted">{m.source === "agent" ? t("memory.fromChat") : t("memory.manual")}</div>
           </div>
           <span className="small muted when">{dateTime(m.updatedAt, lng)}</span>
@@ -189,4 +195,22 @@ function EditMemory({ record, onClose }: { record: Memory | null; onClose: () =>
       {save.error && <div className="err-text">{errorText(t, save.error)}</div>}
     </Modal>
   );
+}
+
+/** The snippet of a fact search with the matched words highlighted
+ * (FTR.NAB.MEM-0005 R5, R6). Offsets come from the server in runes. */
+function Highlighted({ text, highlights }: { text: string; highlights: { start: number; end: number }[] }) {
+  const chars = Array.from(text);
+  if (highlights.length === 0) return <>{text}</>;
+  const parts: ReactNode[] = [];
+  let pos = 0;
+  highlights.forEach((h, i) => {
+    const start = Math.max(pos, Math.min(chars.length, h.start));
+    const end = Math.max(start, Math.min(chars.length, h.end));
+    if (start > pos) parts.push(chars.slice(pos, start).join(""));
+    if (end > start) parts.push(<mark key={i}>{chars.slice(start, end).join("")}</mark>);
+    pos = end;
+  });
+  if (pos < chars.length) parts.push(chars.slice(pos).join(""));
+  return <>{parts}</>;
 }

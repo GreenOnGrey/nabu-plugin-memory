@@ -5,7 +5,8 @@
       "facts": "Facts",
       "comm": "Communications",
       "commitments": "Commitments",
-      "tasks": "Memory tasks"
+      "tasks": "Memory tasks",
+      "people": "People"
     },
     "people": "People",
     "topics": "Topics",
@@ -131,7 +132,21 @@
       "subordinate": "subordinates owe",
       "emptySubordinate": "No open commitments of subordinates",
       "fromMeeting": "from a meeting",
-      "moment": "moment of the recording"
+      "moment": "moment of the recording",
+      "completeAll": "Complete all",
+      "completeDone": "Completed: {{count}}",
+      "completeAllSelection": "All open commitments",
+      "completeClosed": "Available for open commitments",
+      "completeEmpty": "No open commitments in the selection",
+      "completeTitle": "Complete all commitments?",
+      "completeRetry": "Retry",
+      "completeWorking": "Completing…",
+      "completeConfirm": "Complete {{count}}",
+      "completeChecking": "Counting commitments in the selection…",
+      "completeText": "{{count}} commitments will be completed.",
+      "completeSelection": "Selection: {{selection}}",
+      "completeHint": "Each one can be reopened manually in the list.",
+      "completeChanged": "The selection has changed. Check the number and confirm again."
     },
     "digest": {
       "day": "Do not forget today",
@@ -256,7 +271,13 @@
         "none": "No people with an email in your communications yet; they will appear after a collection.",
         "add": "Add a subordinate: name or email",
         "needsEmail": "email required",
-        "remove": "Remove the subordinate"
+        "remove": "Remove the subordinate",
+        "needsCollectCommitments": "Works together with commitment collection; selected people are kept."
+      },
+      "collectCommitments": {
+        "title": "Collect commitments",
+        "switch": "Collect commitments",
+        "hint": "Create and close commitments from messages. Without this switch only notes and topics are collected. Old notes are not re-read."
       }
     },
     "level": {
@@ -517,5 +538,86 @@
       "subordinates": "Subordinates",
       "subordinatesHint": "Shows the commitments of subordinates; the collection is set in Memory."
     }
+  },
+  "people": {
+    "search": "Search by name or email",
+    "empty": {
+      "title": "No people yet",
+      "text": "They will appear after communications are collected from mail, chats and meetings.",
+      "action": "Go to collection"
+    },
+    "notFound": {
+      "title": "No one found",
+      "text": "Check the spelling or clear the search.",
+      "clear": "Clear search"
+    },
+    "loadError": {
+      "title": "Could not load people",
+      "text": "The memory service did not respond. The list is not lost."
+    },
+    "retry": "Retry",
+    "loadingMore": "Loading…",
+    "card": {
+      "label": "Person card",
+      "lastContact": "Last contact · {{date}}",
+      "nameLabel": "Name and surname",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Name saved",
+      "emails": "Email",
+      "primaryEmail": "primary",
+      "emailsHint": "Addresses from sources and merged contacts; they cannot be edited.",
+      "topics": "Topics",
+      "topicsEmpty": "No topics yet",
+      "reviewTitle": "Communication review",
+      "changedTitle": "Contact changed",
+      "changedText": "It may have been merged in another tab.",
+      "loadErrorTitle": "Could not open contact",
+      "loadErrorText": "The memory service did not respond.",
+      "refreshList": "Refresh list"
+    },
+    "review": {
+      "building": "Building the review…",
+      "none": "No review yet",
+      "error": "Could not refresh: {{error}}",
+      "updating": "Updating",
+      "updated": "Updated {{date}}",
+      "refresh": "Refresh",
+      "blocked": {
+        "comm_disabled": "Communications are disabled by the administrator",
+        "model_not_configured": "The communications model is not configured"
+      }
+    },
+    "similar": {
+      "title": "Similar contacts",
+      "reason": {
+        "same_name": "Same name",
+        "same_initials": "Same surname and initials",
+        "same_email": "Same email",
+        "same_email_part": "Same email part and name"
+      }
+    },
+    "merge": {
+      "action": "Merge",
+      "title": "Merge contacts",
+      "stays": "Will remain",
+      "joins": "Will join",
+      "swap": "Make the other contact primary",
+      "moved": "Will move: {{notes}} notes, {{topics}} topics, {{commitments}} commitments, {{emails}} emails. Duplicate links are not doubled.",
+      "warning": "Merging cannot be undone or split. Future messages with the old email and name will be linked to the primary contact.",
+      "cancel": "Cancel",
+      "confirm": "Merge",
+      "busy": "Merging…",
+      "done": "Contacts merged. The review is updating"
+    },
+    "close": {
+      "title": "Close without saving?",
+      "text": "The changed name is not saved.",
+      "keep": "Keep editing",
+      "confirm": "Close without saving"
+    }
+  },
+  "common": {
+    "close": "Close"
   }
 }

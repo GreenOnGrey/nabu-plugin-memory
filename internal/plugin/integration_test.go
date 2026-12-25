@@ -735,18 +735,18 @@ func TestReconcileSystemJobs(t *testing.T) {
 	env := testEnvWith(t, func(cfg *Config) { cfg.CoreURL = core.URL; cfg.Secret = "secret" })
 	server := NewServer(env.cfg, env.pool)
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 4 {
+	if len(created) != 5 {
 		t.Fatalf("created system jobs: %+v", created)
 	}
 	kinds := map[string]string{}
 	for _, c := range created {
 		kinds[c["kind"].(string)] = c["schedule"].(string)
 	}
-	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" || kinds["memory.levels"] != "0 * * * *" {
+	if kinds["memory.compact"] == "" || kinds["memory.embed"] == "" || kinds["memory.cleanup"] == "" || kinds["memory.levels"] != "0 * * * *" || kinds["memory.review"] != "* * * * *" {
 		t.Fatalf("system job kinds: %+v", kinds)
 	}
 	server.reconcileSystemJobs(context.Background())
-	if len(created) != 4 || getCalls != 4 {
+	if len(created) != 5 || getCalls != 5 {
 		t.Fatalf("second reconcile created=%d getCalls=%d", len(created), getCalls)
 	}
 	var raw string
@@ -1719,7 +1719,7 @@ func TestCollectJobProcessesBatchThroughModelAndSavesNote(t *testing.T) {
 	}
 	itemID := uuid.New()
 	mustExec(t, env.pool, `INSERT INTO memory_tasks (user_id, kind, enabled, status, settings) VALUES ($1,'collect',true,'active',$2)`,
-		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h"}`)
+		uid, `{"sources":[{"itemId":"`+itemID.String()+`","source":"fakesrc"}],"interval":"1h","collectCommitments":true}`)
 	status, out := env.json(http.MethodPost, "/internal/v1/jobs/memory.collect", tok, map[string]any{
 		"jobId": uuid.New(), "runId": uuid.New(), "kind": "memory.collect", "userId": uid, "payload": map[string]any{"interval": "1h"},
 	})

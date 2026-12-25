@@ -222,8 +222,16 @@ function CollectSettingsForm({ state, value, disabled, error, onChange }: {
       <div className="kvrow"><span className="muted">{t("comm.tasks.hours")}</span>
         <Switch on={value.roundTheClock} disabled={disabled} onChange={(on) => onChange({ roundTheClock: on })} label={t("comm.tasks.roundTheClock")} /></div>
       <Exclusions value={value.exclusions} disabled={disabled} onChange={(exclusions) => onChange({ exclusions })} />
+      {/* FTR.NAB.MEM-0005 R7, R8: commitments are opt-in and come before the subordinates block */}
+      <div className="kvrow top"><span className="muted">{t("comm.tasks.collectCommitments.title")}</span>
+        <span className="stack">
+          <Switch on={Boolean(value.collectCommitments)} disabled={disabled}
+            onChange={(on) => onChange({ collectCommitments: on })} label={t("comm.tasks.collectCommitments.switch")} />
+          <span className="small muted">{t("comm.tasks.collectCommitments.hint")}</span>
+        </span></div>
       {/* FTR.NAB.MEM-0002 R3, design §3.1: the block of subordinates after the exclusions */}
       <SubordinatesBlock value={value.subordinates ?? { enabled: false, people: [] }} disabled={disabled} error={error}
+        collectEnabled={Boolean(value.collectCommitments)}
         onChange={(subordinates) => onChange({ subordinates })} />
       {/* one list of returned groups: a chat of VK Teams is the same whatever item reads it */}
       {value.sources.find((s) => s.source === "vkteams") && (
@@ -238,8 +246,8 @@ function CollectSettingsForm({ state, value, disabled, error, onChange }: {
  * email from the memory of communications. Only people with an email are offered: the collector matches the
  * participants of a letter by address. A person removed or the block switched off stops new commitments of the
  * subordinates; the already collected ones stay. */
-function SubordinatesBlock({ value, disabled, error, onChange }: {
-  value: { enabled: boolean; people: Subordinate[] }; disabled: boolean; error?: unknown;
+function SubordinatesBlock({ value, disabled, error, collectEnabled, onChange }: {
+  value: { enabled: boolean; people: Subordinate[] }; disabled: boolean; error?: unknown; collectEnabled: boolean;
   onChange: (v: { enabled: boolean; people: Subordinate[] }) => void;
 }) {
   const { t } = useTranslation();
@@ -263,11 +271,13 @@ function SubordinatesBlock({ value, disabled, error, onChange }: {
   // is never sent — the API rejects the list with invalid_subordinate (design §3.1)
   const change = (enabled: boolean, people: Subordinate[]) => onChange({ enabled, people: cleanSubordinates(people) });
   const bad = error instanceof ApiError && error.code === "invalid_subordinate" ? error : null;
+  const inactive = disabled || !collectEnabled;
   return (
-    <div className="kvrow top"><span className="muted">{t("comm.tasks.subordinates.title")}</span>
+    <div className="kvrow top" style={{ opacity: collectEnabled ? 1 : 0.52 }}><span className="muted">{t("comm.tasks.subordinates.title")}</span>
       <span className="stack">
-        <Switch on={value.enabled} disabled={disabled} onChange={(on) => change(on, chosen)}
+        <Switch on={value.enabled} disabled={inactive} onChange={(on) => change(on, chosen)}
           label={<span className="subordinates-switch">{t("comm.tasks.subordinates.switch")}</span>} />
+        {!collectEnabled && <span className="small muted">{t("comm.tasks.subordinates.needsCollectCommitments")}</span>}
         {value.enabled && (
           <>
             {chosen.length === 0 && <span className="small muted">{t("comm.tasks.subordinates.empty")}</span>}
@@ -279,14 +289,14 @@ function SubordinatesBlock({ value, disabled, error, onChange }: {
                       <span className="subordinates-name">{subordinateLabel(p)}</span>
                       {p.email ? <span className="small muted subordinates-email">{p.email}</span> : <span className="small err-t">{t("comm.tasks.subordinates.needsEmail")}</span>}
                     </span>
-                    <button type="button" className="tg-x" disabled={disabled} aria-label={t("comm.tasks.subordinates.remove")}
+                    <button type="button" className="tg-x" disabled={inactive} aria-label={t("comm.tasks.subordinates.remove")}
                       onClick={() => change(value.enabled, chosen.filter((x) => x.id !== p.id))}><Icon name="x" size={11} /></button>
                   </span>
                 ))}
               </span>
             )}
             {!full && known && (
-              <fieldset disabled={disabled} className="subordinates-field">
+              <fieldset disabled={inactive} className="subordinates-field">
                 <Combobox ariaLabel={t("comm.tasks.subordinates.add")} placeholder={t("comm.tasks.subordinates.add")}
                   groups={[{ id: "person", label: t("comm.people") }]} load={load}
                   onSelect={(item) => change(value.enabled, addSubordinate(chosen, { id: item.id, email: item.hint ?? "", name: item.label }))} />

@@ -25,6 +25,7 @@ var systemJobs = []systemJobSpec{
 	{Kind: "memory.embed", Schedule: "* * * * *", Payload: map[string]any{"limit": 250}},
 	{Kind: "memory.cleanup", Schedule: "30 3 * * *", Payload: map[string]any{}},
 	{Kind: "memory.levels", Schedule: "0 * * * *", Payload: map[string]any{}},
+	{Kind: "memory.review", Schedule: "* * * * *", Payload: map[string]any{"limit": 20}},
 }
 
 // reconcileSystemJobs makes sure the recurring instance jobs exist in the core

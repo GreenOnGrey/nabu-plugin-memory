@@ -128,6 +128,8 @@ func (s *Server) dispatchJob(w http.ResponseWriter, r *http.Request, kind string
 		}
 		writeJSON(w, map[string]any{"result": "ok"})
 		return nil
+	case "memory.review":
+		return s.runReviewJob(w, r, in)
 	default:
 		return bad(http.StatusNotFound, "unknown job kind")
 	}

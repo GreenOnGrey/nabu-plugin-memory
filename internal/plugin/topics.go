@@ -101,43 +101,6 @@ func (s *CommStore) TagsHTTP(kind string) func(http.ResponseWriter, *http.Reques
 	}
 }
 
-func upsertPerson(ctx context.Context, tx pgx.Tx, uid uuid.UUID, email, name string) (uuid.UUID, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	name = normalizeName(name)
-	if name != "" {
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND email IS NULL LIMIT 1`, uid, personKey(name)).Scan(&id)
-		if err == nil {
-			_, err := tx.Exec(ctx, `UPDATE comm_people SET email=$3, name=COALESCE(NULLIF(name,''), $4) WHERE user_id=$1 AND id=$2`, uid, id, email, name)
-			return id, err
-		}
-		if err != pgx.ErrNoRows {
-			return uuid.Nil, err
-		}
-	}
-	var id uuid.UUID
-	err := tx.QueryRow(ctx, `INSERT INTO comm_people (user_id, email, name) VALUES ($1,$2,NULLIF($3,''))
-		ON CONFLICT (user_id, email) DO UPDATE SET name=COALESCE(NULLIF(comm_people.name,''), EXCLUDED.name) RETURNING id`, uid, email, name).Scan(&id)
-	return id, err
-}
-
-func upsertPersonNamed(ctx context.Context, tx pgx.Tx, uid uuid.UUID, name string) (uuid.UUID, error) {
-	name = normalizeName(name)
-	if name == "" {
-		return uuid.Nil, bad(http.StatusUnprocessableEntity, "the name is required")
-	}
-	var id uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT id FROM comm_people WHERE user_id=$1 AND name_key=$2 AND email IS NULL ORDER BY id LIMIT 1`, uid, personKey(name)).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if err != pgx.ErrNoRows {
-		return uuid.Nil, err
-	}
-	err = tx.QueryRow(ctx, `INSERT INTO comm_people (user_id, email, name) VALUES ($1, NULL, $2) RETURNING id`, uid, name).Scan(&id)
-	return id, err
-}
-
 // CreatePersonHTTP serves POST /comm/people (FTR.NAB.MEM-0003 R6).
 func (s *CommStore) CreatePersonHTTP(w http.ResponseWriter, r *http.Request) error {
 	uid := userID(claimsFrom(r.Context()))

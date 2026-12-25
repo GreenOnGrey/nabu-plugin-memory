@@ -24,7 +24,7 @@ func TestManifest(t *testing.T) {
 		t.Fatalf("ui entry: %+v", ui)
 	}
 	kinds := m["jobKinds"].([]map[string]any)
-	if len(kinds) != 6 || kinds[0]["kind"] != "memory.collect" {
+	if len(kinds) != 7 || kinds[0]["kind"] != "memory.collect" {
 		t.Fatalf("job kinds: %+v", kinds)
 	}
 	agents := m["serviceAgents"].([]string)

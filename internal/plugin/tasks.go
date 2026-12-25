@@ -88,6 +88,11 @@ func scanMemoryTaskRow(row pgx.Row, withUser bool) (memoryTask, uuid.UUID, error
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &t.Settings)
 	}
+	if t.Kind == "collect" {
+		if _, ok := t.Settings["collectCommitments"]; !ok {
+			t.Settings["collectCommitments"] = false
+		}
+	}
 	if len(lastRunRaw) > 0 && string(lastRunRaw) != "null" {
 		var lr any
 		if json.Unmarshal(lastRunRaw, &lr) == nil {
@@ -116,7 +121,7 @@ func defaultTask(kind string) memoryTask {
 	settings := map[string]any{}
 	switch kind {
 	case "collect":
-		settings = map[string]any{"sources": []any{}, "interval": "1h", "roundTheClock": false, "exclusions": map[string]any{"senders": []any{}, "folders": []any{}, "chats": []any{}}}
+		settings = map[string]any{"sources": []any{}, "interval": "1h", "roundTheClock": false, "collectCommitments": false, "exclusions": map[string]any{"senders": []any{}, "folders": []any{}, "chats": []any{}}}
 	case "digest_day":
 		settings = map[string]any{"time": "09:00", "days": []int{1, 2, 3, 4, 5}, "channel": "web"}
 	case "digest_week":
@@ -220,6 +225,11 @@ func (s *CommStore) PatchTaskHTTP(w http.ResponseWriter, r *http.Request) error 
 		}
 		if in.Settings != nil {
 			for k, v := range in.Settings {
+				if kind == "collect" && k == "collectCommitments" {
+					if _, ok := v.(bool); !ok {
+						return badCode(http.StatusUnprocessableEntity, "invalid_collect_commitments", "collectCommitments must be boolean")
+					}
+				}
 				out.Settings[k] = v
 			}
 		}
